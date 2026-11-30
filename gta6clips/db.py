@@ -236,6 +236,7 @@ MIGRATIONS = {
     },
     "publish_log": {
         "channel": "TEXT NOT NULL DEFAULT ''",   # '' = Clips Kitty's channel, else a publish.channels key
+        "edit_id": "INTEGER",                     # Claude's edit that was uploaded (NULL: Clips Kitty's render)
     },
     "fail_checks": {
         "impact_s": "REAL",          # the crash itself, in seconds of the window's file
@@ -414,11 +415,11 @@ LIVE_PUBLISH_STATES = ("submitted", "uploaded", "locked_private")   # occupy a s
 
 
 def add_publish(conn: sqlite3.Connection, *, ck_clip_id: int, publish_job_id: int | None, title: str,
-                publish_at: str, channel: str = "") -> int:
+                publish_at: str, channel: str = "", edit_id: int | None = None) -> int:
     cur = conn.execute(
         "INSERT INTO publish_log (ck_clip_id, publish_job_id, title, publish_at, state, privacy, channel, "
-        "created_at, updated_at) VALUES (?, ?, ?, ?, 'submitted', 'private', ?, ?, ?)",
-        (int(ck_clip_id), publish_job_id, title, publish_at, channel, _now(), _now()))
+        "edit_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'submitted', 'private', ?, ?, ?, ?)",
+        (int(ck_clip_id), publish_job_id, title, publish_at, channel, edit_id, _now(), _now()))
     conn.commit()
     return int(cur.lastrowid)
 

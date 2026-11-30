@@ -152,13 +152,30 @@ class ReviewService:
         return text
 
     def drop_edit(self, clip_id: int) -> Card:
-        """The owner prefers the original: the edit stays on disk but won't be used."""
+        """The owner prefers the original: the edit stays on disk but won't be uploaded."""
         card = self.card(clip_id)
         if not card.edit or card.edit["state"] != "ready":
             raise ReviewError("This clip has no finished edit.")
+        self._not_uploading(clip_id)
         self.conn.execute("UPDATE edits SET state = 'dropped' WHERE id = ?", (card.edit["id"],))
         self.conn.commit()
         return self.card(clip_id)
+
+    def use_edit(self, clip_id: int) -> Card:
+        """Back to Claude's edit after choosing the original: it's what gets uploaded again."""
+        card = self.card(clip_id)
+        if not card.edit or card.edit["state"] != "dropped":
+            raise ReviewError("This clip has no edit set aside.")
+        self._not_uploading(clip_id)
+        self.edit_file(card.edit["id"])       # still on disk
+        self.conn.execute("UPDATE edits SET state = 'ready' WHERE id = ?", (card.edit["id"],))
+        self.conn.commit()
+        return self.card(clip_id)
+
+    def _not_uploading(self, clip_id: int) -> None:
+        last = db.latest_publish(self.conn, clip_id)
+        if last is not None and last["state"] in db.LIVE_PUBLISH_STATES:
+            raise ReviewError("This clip is already on YouTube (or uploading); its version can't change now.")
 
     @staticmethod
     def _card(r: sqlite3.Row) -> Card:

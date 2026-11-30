@@ -263,6 +263,13 @@ publish:
     cutscene_skipped:
       title: Cutscene Skipped
       handle: "@CutsceneSkipped"
+    roasted_clipz:
+      title: Roasted Clipz
+      handle: "@roastedclipz"
+  # The channels entry above that is the same channel Clips Kitty is connected to. Claude's edits
+  # (gta6clips/editing) of its clips are uploaded through it, since Clips Kitty only publishes its own
+  # renders; they share Clips Kitty's slots. '' = edits aren't uploaded (they wait; choose the original).
+  clipskitty_channel: roasted_clipz
 
 # Phone notifications through a Discord webhook. Put the webhook link in .env as
 # DISCORD_WEBHOOK_URL (Discord: channel settings → Integrations → Webhooks → New Webhook →

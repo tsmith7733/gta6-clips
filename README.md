@@ -236,7 +236,7 @@ Each edit is described by a plan (JSON): `keep` ranges, `zooms` (target `cam`, `
 
 **Claude edits (step 2).** `python -m gta6clips edit 171` has Claude (Opus) write the plan from 12 frames of the clip, its transcript and where it gets loud. The clip is rendered, then Claude looks at frames of its own render at each move (is the punch-in on his face, is the text readable and off his face) and fixes the plan once if needed. An edit costs about $0.10–0.25. The watcher does this by itself for new clips waiting for review (`editor.auto`, 2 every 10 minutes), and no new edit starts once the last 7 days' editing would pass `editor.weekly_budget_usd` ($10). `--note "..."` gives Claude a note for that clip; `--sample` makes a free plan without Claude.
 
-On the review page an edited clip shows **Original** and **Edited by Claude** side by side, with Claude's reasons. Under them: write a suggestion and press **Edit again with this** (Claude redoes this clip with it), **Just save the suggestion**, or **Use the original**. Every suggestion is kept and given to Claude for all later edits, so it learns how you like them. Approving still publishes Clips Kitty's version for now; uploading the edited one comes next (step 3).
+On the review page an edited clip shows **Original** and **Edited by Claude** side by side, with Claude's reasons. Under them: write a suggestion and press **Edit again with this** (Claude redoes this clip with it), **Just save the suggestion**, or **Use the original**. Every suggestion is kept and given to Claude for all later edits, so it learns how you like them. When you approve a clip with a finished edit, **the edit is what gets uploaded** (the card says so); press **Use the original** first to upload Clips Kitty's version instead, or **Use Claude's edit** to switch back. A clip approved while Claude is still editing it waits and goes up when the edit is done. Clips Kitty can only publish its own renders, so the program uploads edits to Roasted Clipz itself (same rules: private with a scheduled time, credit checked, the same time slots); a music track's credit line is added to the description. That needs Roasted Clipz signed in once, as in [A second YouTube channel](#a-second-youtube-channel) but with `connect-youtube roasted_clipz`; until then a clip with an edit isn't uploaded (choose the original to send it through Clips Kitty).
 
 **Sound (studio stage 1).** Claude can put sound effects into an edit (a boom on the crash, a whoosh into a replay, a pop on a text, a fail tune at the end) and a background track that fades in and out and dips whenever the clip gets loud. Levels are set against each clip's own loudness. The sounds live in `sounds/` (not in git): `sounds/sfx/` for effects, `sounds/music/` for tracks. Eight starter effects are made there by themselves (synthesised with ffmpeg, so there's no licence to worry about). Add better ones by dropping files in; they're used from the next edit. `python -m gta6clips sounds` lists them. Optionally describe a file in `sounds/sounds.yaml` so Claude knows what it is, and give a track's credit line if its licence asks for one:
 
@@ -346,7 +346,13 @@ Set it up once:
 .venv\Scripts\python.exe -m gta6clips connect-youtube cutscene_skipped
 ```
 
-It checks that the channel you picked has the handle in `config.yaml` (`@CutsceneSkipped`) and refuses any other. The sign-in is kept in `secrets\`, encrypted with Windows so only your Windows account on this PC can read it. Restart `review` and `watch` afterwards. Both channels share your project's 100 uploads a day.
+For Claude's edits, sign in Roasted Clipz the same way (`config.yaml → publish.clipskitty_channel` says it's the channel Clips Kitty already uploads to, so the two share its time slots):
+
+```powershell
+.venv\Scripts\python.exe -m gta6clips connect-youtube roasted_clipz
+```
+
+The sign-in also asks to read the channel's YouTube Analytics (read-only), which the editor's weekly look at how clips did will use. It checks that the channel you picked has the handle in `config.yaml` (`@CutsceneSkipped`, `@roastedclipz`) and refuses any other. The sign-in is kept in `secrets\`, encrypted with Windows so only your Windows account on this PC can read it. Restart `review` and `watch` afterwards. Both channels share your project's 100 uploads a day.
 
 ## Phone notifications (Discord)
 

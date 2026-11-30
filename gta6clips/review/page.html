@@ -170,8 +170,8 @@ function card(c) {
       YouTube can block a Short with a licensed song in it.${m.evidence ? ` ${esc(m.evidence)}` : ""}</div>`;
   const u = c.upload;
   const upload = !u ? "" : `<div class="upload">${{
-      submitted: `Uploading to YouTube, scheduled for <b>${esc(u.when)}</b>…`,
-      uploaded: `On YouTube, private until <b>${esc(u.when)}</b>, then public.`,
+      submitted: `Uploading ${u.version === "Claude's edit" ? "Claude's edit " : ""}to YouTube, scheduled for <b>${esc(u.when)}</b>…`,
+      uploaded: `On YouTube${u.version === "Claude's edit" ? " (Claude's edit)" : ""}, private until <b>${esc(u.when)}</b>, then public.`,
       locked_private: `<span class="bad">YouTube locked this upload to private</span>; it won't go public at ${esc(u.when)}.`,
       rejected: `<span class="bad">YouTube rejected the upload.</span> ${esc(u.error)}`,
       failed: `<span class="bad">The upload failed.</span> ${esc(u.error)}`,
@@ -181,10 +181,10 @@ function card(c) {
   const editable = !["published", "rejected"].includes(c.status);
   const editState = !e ? "" : e.state === "working" ? `<p><b>Claude is editing this clip…</b> It shows up here in a minute or two.</p>`
     : e.state === "failed" ? `<p class="bad">Claude's edit didn't work: ${esc(e.error)}</p>`
-    : e.state === "dropped" ? `<p>You chose the original over Claude's edit.</p>`
+    : e.state === "dropped" ? `<p>You chose the original over Claude's edit: the original is what gets uploaded.</p>`
     : e.state === "unedited" ? `<p><b>Claude left this clip as it is</b> ($${e.cost_usd}):</p>
        <ul>${e.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`
-    : `<p><b>Claude's edit</b> (${e.seconds ?? "?"}s, $${e.cost_usd}) is next to the original${e.request ? `, made for your note “${esc(e.request)}”` : ""}:</p>
+    : `<p><b>Claude's edit</b> (${e.seconds ?? "?"}s, $${e.cost_usd}) is next to the original${e.request ? `, made for your note “${esc(e.request)}”` : ""}. <b>The edit is what gets uploaded</b> unless you choose the original.</p>
        <ul>${e.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`;
   const editor = !editable ? "" : `<div class="editor">${editState}
       <textarea class="ednote" maxlength="500" placeholder="A suggestion for the editor (e.g. zoom in on him more, less text, shorter hook). It's kept for all later edits."></textarea>
@@ -192,6 +192,7 @@ function card(c) {
         <button data-do="edit">${e && e.state !== "failed" ? "Edit again with this" : "Have Claude edit it"}</button>
         <button data-do="note">Just save the suggestion</button>
         ${e && e.state === "ready" ? `<button data-do="edit/drop">Use the original</button>` : ""}
+        ${e && e.state === "dropped" ? `<button data-do="edit/use">Use Claude's edit</button>` : ""}
       </div></div>`;
   const buttons = open ? `
       ${c.status === "spoiler_hold" ? `<label class="confirm"><input type="checkbox" class="notspoiler"> Not a spoiler</label>` : ""}
@@ -276,7 +277,7 @@ async function act(el, what, button) {
     else if (what === "approve" && c.not_scheduled) toast(`Approved, but not scheduled: ${c.not_scheduled}`, true);
     else toast({approve: `Approved: ${c.title}`, reject: "Rejected", undo: "Moved back", title: "Title saved",
                 "to-review": "Sent to review", edit: "Claude is editing it; it shows up here when it's done",
-                note: "Saved: the editor will follow it from now on", "edit/drop": "Keeping the original", rerender: "Sent to Clips Kitty again; the new clip will show up here when it's done"}[what]);
+                note: "Saved: the editor will follow it from now on", "edit/drop": "Keeping the original", "edit/use": "Claude's edit is what gets uploaded", rerender: "Sent to Clips Kitty again; the new clip will show up here when it's done"}[what]);
     await load();
   } catch (err) {
     toast(err.message, true);
@@ -340,7 +341,8 @@ async function makePlan() {
       return;
     }
     out.innerHTML = `<table>${plan.items.map(i => `<tr><td class="when">${esc(i.when)}</td>
-        <td>clip ${i.clip_id}</td><td>${esc(i.title)}</td><td class="when">${esc(i.channel || "")}</td></tr>`).join("")}</table>${skipped}
+        <td>clip ${i.clip_id}</td><td>${esc(i.title)}</td><td class="when">${esc(i.channel || "")}</td>
+        <td class="when">${esc(i.version || "")}</td></tr>`).join("")}</table>${skipped}
       <div class="actions"><button class="primary" id="go">Upload ${plan.items.length} clip(s) on this schedule</button>
         <button id="cancel">Cancel</button></div>`;
     $("#cancel").addEventListener("click", () => { out.innerHTML = ""; $("#plan").disabled = false; });

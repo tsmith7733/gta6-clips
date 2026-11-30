@@ -615,7 +615,7 @@ class Editor:
         if track is not None:
             out.append(f"Music: {track.id} ({track.description})")
             if track.credit:
-                out.append(f"The music needs this credit in the description: {track.credit}")
+                out.append(MUSIC_CREDIT + track.credit)
         return out
 
     def edit(self, clip_id: int, request: str = "") -> EditResult:
@@ -687,6 +687,15 @@ class Editor:
         except Exception as exc:   # Clips Kitty or ffmpeg hiccuped: the row must not stay 'working'
             self._finish(edit_id, state="failed", error=f"{type(exc).__name__}: {exc}"[:500], cost_usd=cost)
             raise
+
+
+MUSIC_CREDIT = "The music needs this credit in the description: "
+
+
+def music_credits(edit_row: sqlite3.Row) -> list[str]:
+    """The credit lines the music in an edit asks for (they go into the upload's description)."""
+    return [n[len(MUSIC_CREDIT):].strip() for n in json.loads(edit_row["notes"] or "[]")
+            if isinstance(n, str) and n.startswith(MUSIC_CREDIT) and n[len(MUSIC_CREDIT):].strip()]
 
 
 def latest_edit(conn: sqlite3.Connection, clip_id: int) -> sqlite3.Row | None:

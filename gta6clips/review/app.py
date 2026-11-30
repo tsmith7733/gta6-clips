@@ -167,6 +167,10 @@ def create_app(service: ReviewService, client: ClipsKittyClient, publisher: Publ
     def drop_edit(clip_id: int, body: dict = Body(default={})):
         return run(lambda: service.drop_edit(clip_id).as_dict())
 
+    @app.post("/api/clips/{clip_id}/edit/use")
+    def use_edit(clip_id: int, body: dict = Body(default={})):
+        return run(lambda: service.use_edit(clip_id).as_dict())
+
     @app.get("/media/{clip_id}")
     def media(clip_id: int):
         """Only clips we track; the browser then reads the file straight from Clips Kitty, which
