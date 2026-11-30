@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from ..media import _popen_kwargs
+from . import beats as beatlib
 from .moments import LoudMoment, measure_moments
 from .plan import EditPlan, PlanError, parse_plan, plan_schema
 from .render import RenderError, build_shots, effect_ranges, out_time, render, sound_events, sticker_runs
@@ -32,7 +33,7 @@ log = logging.getLogger(__name__)
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (3.0, 15.0),
           "claude-fable-5-2": (8.0, 40.0)}
 EDIT_ESTIMATE_USD = 0.40        # what one edit (plan + check + a fix) may cost, kept back before starting
-FRAMES = 12                     # frames of the clip Claude sees when planning
+FRAMES = 12                     # frames of the clip in a brief without contact sheets (tests)
 FRAME_WIDTH = 360
 STALE_WORK_S = 30 * 60          # an edit still 'working' after this was interrupted
 
@@ -61,75 +62,85 @@ def spent_this_week(conn: sqlite3.Connection, *, purpose_prefix: str = "edit", n
 
 EDIT_PROMPT = """\
 You are the editor for a YouTube Shorts channel that posts clips of streamers playing GTA 6 (Grand \
-Theft Auto VI). Each clip is already a vertical 1080x1920 Short made by another tool: the game fills \
-the frame and the streamer's webcam (or avatar) sits in a box, usually in the top part. You turn it \
-into something that looks like a professional clipper edited it, and that people watch to the end.
+Theft Auto VI). Each clip is already a finished vertical 1080x1920 Short made by another tool: the \
+game fills the frame, the streamer's webcam (or avatar) sits in a box, and it may already have \
+captions burned in. Most clips are already decent. Your job is to make the moment land harder, not \
+to decorate: an edit that adds nothing is worse than no edit. The owner compared earlier edits with \
+the originals and found the moves random (a zoom, a boom, an emoji or a replay on every clip, often \
+on moments the editor never saw), so restraint and precision matter more than variety.
 
-You write an edit plan with these moves (all times are seconds of the clip you were given):
-- keep: the ranges to keep, in order. Cut dead air, loading, menus and slow setup, but keep enough \
-lead-up that the payoff makes sense. Empty list = keep the whole clip. Viewers swipe away in the first \
-2 seconds, so start close to the action.
-- zooms: punch-ins. target "cam" (the streamer's face/avatar box, for his reaction: yelling, laughing, \
-shock), "game" (the middle of the game), or "box" with a box [x, y, w, h] as fractions of the frame \
-(something specific you saw in a frame). scale 1.2-2.2 (cam reactions look best around 1.8-2.2, game \
-1.2-1.5). shake: true only for a big impact or a scream. Zooms may not overlap. style: "punch" cuts \
-straight in on the beat (a yell, an impact; keep it 0.8-3 s), "smooth" eases in and back out (a \
-reaction or a funny line you want to sit on, 1.5-4 s), "push" is a slow push-in over the whole range \
-that builds tension before a payoff (2-5 s, ending on the moment; it cuts back out after).
-- speeds: parts played slower (0.3-0.8: the impact itself, without stopping the clip like a replay \
-does) or faster (1.25-4: fly through dull driving or setup instead of cutting it, so the run still \
-makes sense). ramp: true eases into and out of the speed (the classic speed ramp: normal, slow-mo on \
-the hit, back to normal). The sound changes speed too, so don't put one over his words. One or two per \
-clip at most; speeds may not overlap.
-- transitions: on a cut between two kept ranges ("at" = the end of a kept range that isn't the last): \
-"whip" (a fast blurred slide, for jumping to another place or later moment) or "zoom" (punches through \
-with blur, for jumping to something more intense). Use on 1-3 cuts that jump in time or place; a plain \
-cut is better inside one scene, and not every cut needs one.
-- replays: a slow-motion "run it back" of the best moment (1-4 s of it, speed 0.4-0.6), inserted right \
-after it (`after`, default its end). At most one or two per clip, only for something worth seeing twice.
-- freezes: a frame held 0.4-1 s with a short label ("BRUH", "WAIT FOR IT"), on the exact moment before \
-or of the payoff (push: true adds a slow push-in while it's frozen). Use sparingly: at most one.
-- effects: a look over a stretch of the clip: "glitch" (0.3-1 s of flickering colour shift and grain: \
-a bug, a jump scare, a "what just happened"), "rgb_split" (0.3-1 s of split colour on an impact), \
-"bw" (black and white: the "it's over" moment), "vignette" (dark edges for a few seconds of tension), \
-"pop" (extra colour and contrast on the payoff). A freeze or a replay can take an "effect" over all \
-of it: a black-and-white freeze on the fail, a glitch into a replay. 1-3 effects in a clip; they're \
-seasoning, and a glitch over talking just looks broken.
-- grade: the whole edit's colour. "punchy" (a bit more contrast and colour) suits most action clips; \
-"warm", "cool" or "cinematic" (muted, contrasty, dark edges) when they fit the mood; "none" keeps the \
-game's own look. Don't stack "cinematic" with a vignette effect.
-- stickers: drawn over the picture for 0.8-3 s, each with a point x, y as fractions of the frame (as you see it in the frames you were given, before any zoom; punch-ins are accounted for): kind "emoji" (centred on the point; emoji is one of the names in the schema: laugh, skull, cry, fire, shock, eyes, clown, boom, siren...) for a reaction beat, "arrow" (its tip touches the point, coming from the middle of the frame) to point at the thing that's about to matter (the cop car, the ramp, the guy he's about to hit), "circle" (around the point) to circle that thing. size s, m, l. Never over his face box or a text, and not during a smooth or push zoom or a pushed freeze (the picture moves under them; a punch zoom is fine). 0-3 per clip: an arrow or circle on the setup ("look at this") and an emoji on the reaction is the classic. A sticker only works if its point is exactly on the thing, so only use one where you can see where it is in a frame near that time.
-- texts: short captions that add something: a label for what's happening, a punchline, a count \
-("FAIL #2"). Not a transcript. 1-5 words, position "top" (over the game, under the webcam), \
-"middle" or "bottom"; size s, m or l. Don't cover the streamer's face box. Each shows 1-3 s. \
-style: "pop" (scales in with a bounce: the default, fits most), "slam" (drops in big and shakes as it \
-lands: an impact, a "BRUH", a verdict), "words" (comes in word by word: a punchline or a line that \
-builds, 3-5 words, shown 2 s or more), "shake" (keeps shaking: rage, panic, a scream), "plain" (just \
-there). Mix them; not every text should slam. highlight: one or two words of the text drawn in \
-yellow (the word that matters: "TWO", "AGAIN", "COPS"), or "" for none.
-- flashes: a white flash at the second of an impact.
-- hook: the text on screen for the first 1.5-3 seconds, which makes people stay: a tease of the \
-payoff, 2-7 words, no clickbait lies. It takes a style and highlight like a text (pop or words \
-suit a hook; highlight its key word).
-- notes: one short line per choice, saying why (the owner reads these).
+What you get (all times are seconds of the clip):
+- Overview sheets: the whole clip, one frame every 1.5 s; each tile is labelled with its second.
+- Close-ups: for each moment our signals flagged, 8 frames a quarter second apart, the flagged \
+instant in yellow. The flags are only hints: "loud" may be him just talking loudly, a "picture \
+change" may be a camera turn, chat reacts to things a few seconds earlier. Use the close-ups to find \
+the exact second something happens, and say so when a flag is nothing.
+- The transcript (words with their timing), the loud moments, and the live chat (already moved back \
+by its lag).
 
-Sound, when you're given a sound list (only ids from that list):
-- sounds: a sound effect at a second of the clip ("at"), volume 0.2-1.0 (0.7 is normal). Replays, \
-freezes and texts can also take a "sound" that plays as they start: a whoosh into a replay, a ding or \
-sting on a freeze, a pop on a text.
-- music: optionally one background track, volume 0.05-0.3 (0.12 is a good start), "start" = where in \
-the track to begin. It fades in and out and dips by itself whenever the clip is loud.
-Sound it like a good clipper: an impact sound exactly on the crash (the loud moment's peak, with the \
-flash), a whoosh into a replay or a big punch-in, a pop when a text appears. 2-6 effects in a 30-60 s \
-clip is plenty; never put one over his punchline's words, and not one on every cut. Music only when it \
-helps: a montage or compilation, or a slow clip that needs energy. His voice and the game must stay \
-clearly louder, so a talky, funny clip usually gets no music.
+First write the beat sheet, then the plan:
+- story: one or two sentences: what happens and why it's funny, impressive or dumb.
+- beats: the moments that make the clip work, in order. kind: "setup" (what leads to it), "payoff" \
+(the thing that happens: the crash, the fail, the stunt), "reaction" (his reaction), "punchline" (the \
+funny line), "dead" (a stretch where nothing happens: driving, menus, waiting). start/end, and "at": \
+the exact second of it. what: what you actually SAW (in which tile) or HEARD (which words), \
+concretely. evidence: "seen" (you see it in a frame), "heard" (only from the transcript or the \
+loudness), "both". Only list what you can point to; never guess what happens between frames you \
+weren't shown.
+- verdict: "leave" when the clip already lands (it starts close to the action, the moment is clear, \
+it ends on the reaction or punchline) and no move would clearly improve it; "edit" otherwise. why: \
+one line. Leaving a good clip alone is a good answer. With "leave", the plan's moves are all empty.
 
-Make the edit fit the clip: a funny line gets a punch-in on his face as he says it; a crash gets a \
-flash, maybe a shake and a replay; a slow clip gets tightened with keep. Don't do everything at once: \
-3-8 moves in a 30-60 s clip is plenty, and a clean clip with a few well-timed punch-ins beats a busy one. \
-No story spoilers in any text. Write texts in plain English, without emoji or hashtags.
-The edited video must stay under 60 seconds where possible (never over 90).
+The plan (the rules are checked, and a plan that breaks them is sent back):
+- Every move sits on a beat (it starts within half a second of one). Visual moves (a game or box \
+zoom, a replay, a freeze, a sticker, an effect) only on beats you saw; a replay and a flash only on a \
+payoff you saw. A punch-in on his face, a text or a sound can sit on a beat you only heard.
+- Trimming is usually the biggest win: start close to the setup (viewers swipe in the first 2 s), \
+cut dead stretches, end right after the reaction or punchline.
+- After trimming, usually 1-3 moves; more only when the clip has several real beats. Each move has a \
+note saying which beat it serves and what the viewer gets from it that the original didn't give. If \
+you can't say that, leave the move out. There's no standard recipe: no colour grade, emoji, boom or \
+replay by default.
+
+The moves:
+- keep: the ranges to keep, in order. Empty list = keep the whole clip.
+- zooms: target "cam" (his face/avatar box: his reaction or his line), "game" (the middle of the \
+game) or "box" [x, y, w, h] (fractions of the frame: something you saw in a tile). scale 1.2-2.2 \
+(cam around 1.8-2.2, game 1.2-1.5). style "punch" (cuts straight in on the beat, 0.8-3 s), "smooth" \
+(eases in and out, to sit on a reaction or line, 1.5-4 s) or "push" (a slow push-in building to a \
+payoff, 2-5 s, ending on it). shake: true only for a big impact or a scream. Zooms may not overlap.
+- speeds: slower (0.3-0.8: the impact itself, without stopping like a replay) or faster (1.25-4: a \
+dead stretch you'd rather fly through than cut). ramp: true eases in and out. The sound changes speed \
+too, so never over his words, and never fast over a payoff or punchline. Speeds may not overlap.
+- transitions: on a cut between kept ranges ("at" = the end of a kept range that isn't the last): \
+"whip" or "zoom", only where the cut jumps in time or place.
+- replays: a slow-motion second look at a payoff you saw (1-4 s of it, speed 0.4-0.6), inserted \
+after it (`after`, -1 for its end). Only when it's too fast to catch the first time.
+- freezes: a frame held 0.4-1 s with a short label, on the exact frame before or of a payoff (push: \
+true pushes in while frozen). At most one.
+- effects: "glitch", "rgb_split" (0.3-1 s on an impact), "bw" (the "it's over" moment), "vignette", \
+"pop" (colour on the payoff). A freeze or replay can take one over all of it.
+- grade: "none" unless the footage needs it ("punchy", "warm", "cool", "cinematic").
+- stickers: for 0.8-3 s at a point x, y (fractions of the frame as seen in the tiles, before any \
+zoom): "emoji" (centred there; a name from the schema), "arrow" (its tip on the point) or "circle" \
+(around it) on something you can see in a tile at that time. size s, m, l. Never over his face box \
+or a text, not during a smooth or push zoom or a pushed freeze.
+- texts: 1-5 words that add something the viewer wouldn't get (a label, a count, a punchline), not a \
+transcript, and not when the clip already has burned-in captions there. position "top", "middle" or \
+"bottom"; size s, m or l; 1-3 s; style "pop", "slam", "words", "shake" or "plain"; highlight: one or \
+two of its words in yellow, or "".
+- flashes: a white flash on the exact second of an impact you saw.
+- hook: text for the first 1.5-3 s that teases the payoff (2-7 words, no lies), with a style and \
+highlight like a text; "" text for none.
+- notes: one short line per move: the beat, and why.
+
+Sound, when you're given a sound list (only ids from that list): sounds at a second ("at", volume \
+0.2-1.0), and replays, freezes and texts can take a "sound" as they start. An impact sound goes on \
+the exact frame of a hit you saw; never over his words, and at most 3 in a clip. Music only for a \
+montage or a slow clip that needs energy, never under a talky one.
+
+No story spoilers in any text. Plain English, no emoji or hashtags in texts. The edit stays under 60 \
+seconds where possible (never over 90).
 """
 
 CHECK_PROMPT = """\
@@ -193,9 +204,25 @@ class EditBrief:
     sounds: str = ""                        # the sound library, described (SoundLibrary.describe)
     sfx_ids: tuple[str, ...] = ()
     music_ids: tuple[str, ...] = ()
+    overview: list[bytes] = field(default_factory=list)     # contact sheets of the whole clip
+    bursts: list[tuple[beatlib.Moment, bytes]] = field(default_factory=list)   # close-ups of each moment
+    chat: list[tuple[float, str]] = field(default_factory=list)   # (clip seconds, message), lag taken off
 
     def schema(self) -> dict:
         return plan_schema(self.sfx_ids, self.music_ids)
+
+    def answer_schema(self) -> dict:
+        """The beat sheet, the verdict and the plan, in that order."""
+        s = {"type": "string"}
+        beat = {"type": "object", "properties": {
+            "kind": {"type": "string", "enum": list(beatlib.BEAT_KINDS)}, "start": {"type": "number"},
+            "end": {"type": "number"}, "at": {"type": "number"}, "what": s,
+            "evidence": {"type": "string", "enum": list(beatlib.EVIDENCE)}},
+            "required": ["kind", "start", "end", "at", "what", "evidence"], "additionalProperties": False}
+        return {"type": "object", "properties": {
+            "story": s, "beats": {"type": "array", "items": beat},
+            "verdict": {"type": "string", "enum": ["edit", "leave"]}, "why": s, "plan": self.schema()},
+            "required": ["story", "beats", "verdict", "why", "plan"], "additionalProperties": False}
 
 
 @dataclass
@@ -234,8 +261,17 @@ def _image(jpeg: bytes) -> dict:
                                         "data": base64.standard_b64encode(jpeg).decode("ascii")}}
 
 
+CHAT_LINES = 80
+
+
 def brief_content(brief: EditBrief) -> list[dict]:
     content: list[dict] = []
+    for n, sheet in enumerate(brief.overview, start=1):
+        content += [{"type": "text", "text": f"Overview sheet {n} (one frame every 1.5 s, each tile labelled):"},
+                    _image(sheet)]
+    for m, sheet in brief.bursts:
+        content += [{"type": "text", "text": f"Close-up around {m.at:.2f} s ({', '.join(m.why)}): 8 frames a "
+                     "quarter second apart, the flagged instant in yellow:"}, _image(sheet)]
     for t, jpeg in brief.frames:
         content += [{"type": "text", "text": f"Frame at {t:.1f} s:"}, _image(jpeg)]
     lines = "\n".join(f"[{a:.1f}-{b:.1f}] {text}" for a, b, text in brief.transcript) or "(no speech)"
@@ -248,6 +284,10 @@ def brief_content(brief: EditBrief) -> list[dict]:
     if brief.context:
         text += f"\nAbout this clip:\n{brief.context}\n"
     text += f"\nTranscript (seconds of the clip):\n{lines}\n\nLoud moments (he yells, something bangs):\n{loud}\n"
+    if brief.chat:
+        step = max(1, len(brief.chat) // CHAT_LINES)
+        text += f"\nLive chat ({len(brief.chat)} messages" + (f", every {step}th shown" if step > 1 else "") + \
+            "):\n" + "\n".join(f"[{t:.1f}] {m[:80]}" for t, m in brief.chat[::step]) + "\n"
     text += (f"\n{brief.sounds}\n" if brief.sounds else "\n(No sound library: don't use sounds or music.)\n")
     if brief.owner_notes:
         text += "\nThe channel owner's suggestions from earlier edits (follow them):\n" + \
@@ -280,7 +320,7 @@ class ClaudePlanWriter:
         if strict:
             output["format"] = {"type": "json_schema", "schema": schema}
         else:
-            content = content + [{"type": "text", "text": "Answer with only the plan: one JSON object, no other "
+            content = content + [{"type": "text", "text": "Answer with only one JSON object, no other "
                                   "text, following this JSON Schema (every field is required; use [] for none, "
                                   "\"\" for an unused effect, sound, track or hook, -1 for a replay's default "
                                   "`after`):\n" + json.dumps(schema, separators=(",", ":"))}]
@@ -320,8 +360,8 @@ class ClaudePlanWriter:
     def plan(self, brief: EditBrief, problem: str = "") -> Answer:
         content = brief_content(brief)
         if problem:
-            content.append({"type": "text", "text": f"Your last plan was refused: {problem}. Write it again."})
-        return self._ask(EDIT_PROMPT, content, brief.schema(), strict=False)
+            content.append({"type": "text", "text": f"Your last answer was refused: {problem}. Write it again."})
+        return self._ask(EDIT_PROMPT, content, brief.answer_schema(), strict=False)
 
     def check(self, brief: EditBrief, plan: dict, frames: list[tuple[float, str, bytes]]) -> Answer:
         content: list[dict] = [{"type": "text", "text": f"Clip title: {brief.title}\nClip length: "
@@ -341,7 +381,7 @@ def frames_at(ffmpeg: Path, media: Path, times: list[float], width: int = FRAME_
                                "-i", str(media), "-frames:v", "1", "-vf", f"scale={width}:-2", "-q:v", "5",
                                "-f", "image2pipe", "-vcodec", "mjpeg", "-"], capture_output=True, **_popen_kwargs())
         if proc.returncode == 0 and proc.stdout:
-            out.append((round(t, 1), proc.stdout))
+            out.append((round(t, 2), proc.stdout))
     return out
 
 
@@ -486,17 +526,41 @@ class Editor:
             self.client.download_media(clip_id, source)
         places = ((theirs.get("render_opts") or {}).get("gaming") or {}).get("places") or {}
         lines = self.client.captions(clip_id)
-        frames = frames_at(self.ffmpeg, source, [duration * (i + 0.5) / FRAMES for i in range(FRAMES)])
         notes = json.loads(row["notes"] or "[]")
+        loud = measure_moments(self.ffmpeg, source)
+        chat = self._chat(row)
+        moments = beatlib.find_moments(loud, beatlib.motion_moments(beatlib.motion_series(self.ffmpeg, source)),
+                                       beatlib.chat_moments([t for t, _ in chat], duration), duration)
+        overview = beatlib.overview_sheets(frames_at(self.ffmpeg, source, beatlib.overview_times(duration),
+                                                     width=beatlib.OVERVIEW_TILE_W))
+        bursts = [(m, beatlib.contact_sheet(frames_at(self.ffmpeg, source, beatlib.burst_times(m.at, duration),
+                                                      width=beatlib.BURST_TILE_W), 4, beatlib.BURST_TILE_W,
+                                            mark=round(m.at, 2)))
+                  for m in moments]
         return EditBrief(clip_id=clip_id, streamer=row["streamer"], title=row["title"], duration_s=duration,
-                         frames=frames, cam_box=places.get("cam"),
+                         frames=[], overview=overview, bursts=bursts, chat=chat, cam_box=places.get("cam"),
                          transcript=[(float(x.get("start") or 0), float(x.get("end") or 0), str(x.get("text") or ""))
                                      for x in lines],
-                         loud=measure_moments(self.ffmpeg, source), context="\n".join(notes[:8]),
+                         loud=loud, context="\n".join(notes[:8]),
                          owner_notes=self._feedback(), request=request,
                          sounds=self.sounds.describe() if self.sounds else "",
                          sfx_ids=tuple(self.sounds.ids("sfx")) if self.sounds else (),
                          music_ids=tuple(self.sounds.ids("music")) if self.sounds else ())
+
+    def _chat(self, row: sqlite3.Row) -> list[tuple[float, str]]:
+        """The live chat during the clip, as (clip seconds, message), moved back by the chat's lag."""
+        from ..exact import CHAT_LAG_S
+
+        w = self.conn.execute("SELECT start_utc, stream_id FROM windows WHERE id = ?",
+                              (row["window_id"],)).fetchone() if "window_id" in row.keys() else None
+        if w is None or w["start_utc"] is None:
+            return []
+        t0 = float(w["start_utc"]) + float(row["start_s"] or 0)
+        end = float(row["end_s"] or 0) - float(row["start_s"] or 0)
+        rows = self.conn.execute("SELECT t_utc, text FROM chat_messages WHERE stream_id = ? AND t_utc BETWEEN ? "
+                                 "AND ? ORDER BY t_utc", (w["stream_id"], t0, t0 + end + CHAT_LAG_S)).fetchall()
+        return [(round(float(r[0]) - t0 - CHAT_LAG_S, 1), str(r[1])) for r in rows
+                if 0 <= float(r[0]) - t0 - CHAT_LAG_S <= end]
 
     def _start(self, clip_id: int, request: str) -> int:
         now = self.clock()
@@ -511,7 +575,9 @@ class Editor:
         self.conn.execute(f"UPDATE edits SET {sets} WHERE id = ?", (*cols.values(), edit_id))
         self.conn.commit()
 
-    def _plan(self, brief: EditBrief, clip_id: int) -> tuple[dict, EditPlan, float]:
+    def _plan(self, brief: EditBrief, clip_id: int) -> tuple[dict, EditPlan | None, float, dict, list]:
+        """(plan JSON, plan, cost, the whole answer, beats). The plan is None when Claude leaves the
+        clip as it is. An answer without a beat sheet (a bare plan) isn't held to beats."""
         cost, problem = 0.0, ""
         for _ in range(2):
             answer = self.writer.plan(brief, problem)
@@ -519,10 +585,21 @@ class Editor:
             if answer.error:
                 problem = answer.error
                 continue
+            whole = answer.data
+            data = whole.get("plan") if isinstance(whole.get("plan"), dict) else whole
+            beats = beatlib.parse_beats(whole, brief.duration_s) if "beats" in whole else None
+            if whole.get("verdict") == "leave":
+                return data, None, cost, whole, beats or []
             try:
-                return answer.data, parse_plan(answer.data, brief.duration_s, self.sounds), cost
+                plan = parse_plan(data, brief.duration_s, self.sounds)
             except PlanError as exc:
                 problem = str(exc)
+                continue
+            off = beatlib.anchor_problems(plan, beats) if beats is not None else []
+            if off:
+                problem = "every move must sit on a beat from your beat sheet: " + "; ".join(off[:6])
+                continue
+            return data, plan, cost, whole, beats or []
         raise EditorError(f"Claude's plan was refused twice: {problem}")
 
     def _sound_notes(self, plan: EditPlan, brief: EditBrief) -> list[str]:
@@ -551,7 +628,13 @@ class Editor:
         try:
             source = self.edits_dir / f"clip{clip_id}_source.mp4"
             brief = self.brief(clip_id, source, request)
-            data, plan, cost = self._plan(brief, clip_id)
+            data, plan, cost, whole, beats = self._plan(brief, clip_id)
+            told = beatlib.beat_notes(whole, beats)
+            if plan is None:
+                notes = [f"Claude left this clip as it is: {str(whole.get('why') or '')[:300]}"] + told
+                self._finish(edit_id, state="unedited", plan=json.dumps(whole), notes=json.dumps(notes), cost_usd=cost)
+                log.info("Claude left clip %s as it is (edit %s, $%.2f)", clip_id, edit_id, cost)
+                return EditResult(edit_id, "unedited", cost_usd=cost, notes=notes)
             dest = self.edits_dir / f"clip{clip_id}_e{edit_id}.mp4"
             render(self.ffmpeg, source, plan, dest, duration_s=brief.duration_s, cam_box=brief.cam_box,
                    sounds=self.sounds)
@@ -573,6 +656,9 @@ class Editor:
                         trial = dest.with_name(dest.stem + "_fix.mp4")
                         try:
                             fixed = parse_plan(fix, brief.duration_s, self.sounds)
+                            off = beatlib.anchor_problems(fixed, beats) if "beats" in whole else []
+                            if off:
+                                raise PlanError("the fix moved moves off their beats: " + "; ".join(off[:3]))
                             render(self.ffmpeg, source, fixed, trial, duration_s=brief.duration_s,
                                    cam_box=brief.cam_box, sounds=self.sounds)
                             trial.replace(dest)
@@ -584,9 +670,10 @@ class Editor:
                                          "version.")
                     elif problems:
                         notes += [f"Self-check: {p}" for p in problems]
-            notes += self._sound_notes(plan, brief)
+            notes = told + notes + self._sound_notes(plan, brief)
             seconds = sum(s.seconds for s in build_shots(plan, brief.duration_s, brief.cam_box))
-            dest.with_suffix(".plan.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+            dest.with_suffix(".plan.json").write_text(json.dumps(dict(whole, plan=data) if "beats" in whole else data,
+                                                              indent=2), encoding="utf-8")
             self.conn.execute("UPDATE edits SET state = 'replaced', updated_at = ? WHERE ck_clip_id = ? AND "
                               "state = 'ready' AND id != ?", (self.clock(), clip_id, edit_id))
             self._finish(edit_id, state="ready", path=str(dest), plan=json.dumps(data), notes=json.dumps(notes),

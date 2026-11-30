@@ -182,6 +182,8 @@ function card(c) {
   const editState = !e ? "" : e.state === "working" ? `<p><b>Claude is editing this clip…</b> It shows up here in a minute or two.</p>`
     : e.state === "failed" ? `<p class="bad">Claude's edit didn't work: ${esc(e.error)}</p>`
     : e.state === "dropped" ? `<p>You chose the original over Claude's edit.</p>`
+    : e.state === "unedited" ? `<p><b>Claude left this clip as it is</b> ($${e.cost_usd}):</p>
+       <ul>${e.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`
     : `<p><b>Claude's edit</b> (${e.seconds ?? "?"}s, $${e.cost_usd}) is next to the original${e.request ? `, made for your note “${esc(e.request)}”` : ""}:</p>
        <ul>${e.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`;
   const editor = !editable ? "" : `<div class="editor">${editState}
