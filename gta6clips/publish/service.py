@@ -35,6 +35,7 @@ from .youtube_direct import DirectUploader, YouTubeError
 log = logging.getLogger(__name__)
 
 REFRESH_EVERY_S = 20.0
+LOST_AFTER_S = 600.0     # a Clips Kitty upload with no upload or job record after this long was lost
 MAX_TAGS_CHARS = 500
 
 
@@ -443,6 +444,17 @@ class PublishService:
             upload, job = answer.get("upload"), answer.get("job") or {}
             if upload and upload.get("state") in ("uploaded", "locked_private", "rejected", "failed"):
                 changed.append(self._settle(row, upload))
+            elif not upload and not job and self._is_old(row):
+                # Clips Kitty took the request (200) but has neither an upload nor a job for it any more
+                # (seen 2026-11-30, clip 187). Without this the row stays "submitted" for good and holds
+                # its slot. Not retried automatically: the owner checks the channel and schedules it again.
+                note = ("upload lost: Clips Kitty has no record of it. Check your YouTube channel; if it "
+                        "isn't there, schedule the clip again")
+                db.update_publish(self.conn, row["id"], state="failed", error=note)
+                db.add_clip_note(self.conn, row["ck_clip_id"], note)
+                log.warning("Clip %s: Clips Kitty lost its upload (scheduled for %s); its slot is free again.",
+                            row["ck_clip_id"], row["publish_at"])
+                changed.append({"clip_id": row["ck_clip_id"], "state": "failed"})
             elif str(job.get("status") or job.get("state") or "") in ("failed", "cancelled", "interrupted"):
                 state = "interrupted" if str(job.get("status") or job.get("state")) == "interrupted" else "failed"
                 error = str(job.get("error") or "")
@@ -452,6 +464,16 @@ class PublishService:
                 db.add_clip_note(self.conn, row["ck_clip_id"], note)
                 changed.append({"clip_id": row["ck_clip_id"], "state": state})
         return changed
+
+    def _is_old(self, row: sqlite3.Row) -> bool:
+        """Sent to Clips Kitty more than LOST_AFTER_S ago (it may not have recorded a new one yet)."""
+        try:
+            sent = datetime.fromisoformat(row["created_at"])
+        except (TypeError, ValueError):
+            return False
+        if sent.tzinfo is None:
+            sent = sent.replace(tzinfo=timezone.utc)
+        return (self.now() - sent).total_seconds() > LOST_AFTER_S
 
     def _settle(self, row: sqlite3.Row, upload: dict) -> dict:
         state = upload["state"]

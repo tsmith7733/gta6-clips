@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -155,6 +155,23 @@ def test_a_failed_upload_keeps_the_clip_approved_and_frees_its_slot(pub, ck_stat
     assert db.get_clip(conn, 801)["status"] == "approved" and "upload failed" in db.get_clip(conn, 801)["notes"]
     ck_state.publish_fails = False
     assert pub.plan().items[0].publish_at == "2026-11-19T20:00:00-06:00"
+
+
+def test_an_upload_clips_kitty_lost_frees_its_slot_after_a_while(pub, ck_state, conn):
+    _approved(ck_state, conn, 801)
+    pub.execute([pub.plan().items[0].as_dict()])
+    ck_state.uploads.pop(801)                                         # Clips Kitty has no record any more
+    log_id = db.latest_publish(conn, 801)["id"]
+    conn.execute("UPDATE publish_log SET created_at = ? WHERE id = ?", (NOW.isoformat(), log_id))
+    conn.commit()
+    assert pub.refresh(force=True) == []                              # just sent: give it time
+    old = (NOW - timedelta(minutes=11)).isoformat()
+    conn.execute("UPDATE publish_log SET created_at = ? WHERE id = ?", (old, log_id))
+    conn.commit()
+    assert pub.refresh(force=True) == [{"clip_id": 801, "state": "failed"}]
+    clip = db.get_clip(conn, 801)
+    assert clip["status"] == "approved" and "upload lost" in clip["notes"]
+    assert pub.plan().items[0].publish_at == "2026-11-19T20:00:00-06:00"   # the slot is free again
 
 
 def test_client_refuses_anything_but_private():
