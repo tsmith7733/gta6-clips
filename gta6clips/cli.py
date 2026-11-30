@@ -110,6 +110,9 @@ def _parser() -> argparse.ArgumentParser:
                                             "the watcher does this by itself")
     mc.add_argument("--clip", type=int, help="check this clip (again)")
     mc.add_argument("--limit", type=int, default=50, help="at most this many clips (default 50)")
+    ins = sub.add_parser("insights", help="read the uploaded Shorts' YouTube Analytics and write the editor's "
+                                          "playbook (the watcher does this weekly)")
+    ins.add_argument("--stats-only", action="store_true", help="only refresh and show the numbers (no Claude)")
     sub.add_parser("sounds", help="list the editor's sound effects and music (makes the starter effects if missing)")
     sub.add_parser("notify-test", help="send a test notification to Discord (DISCORD_WEBHOOK_URL in .env)")
 
@@ -198,6 +201,8 @@ def main(argv: list[str] | None = None) -> int:
             return _compile(cfg, client, conn, streamers, args)
         if args.command == "edit":
             return _edit(cfg, client, conn, args)
+        if args.command == "insights":
+            return _insights(cfg, conn, args)
         if args.command == "music-check":
             return _music_check(cfg, client, conn, args)
         if args.command == "hunt":
@@ -532,7 +537,8 @@ def _watch(cfg, client, conn, streamers, writer, args) -> int:
                       publisher=_held_publisher(cfg, client, conn, streamers),
                       silent=lambda path, s, e: silent_stretch(ffmpeg, path, s, e),
                       compiler=compiler, compilation_writer=_compilation_writer(cfg) if compiler else None,
-                      editor=_watch_editor(cfg, client), music=_music_checker(cfg, client, conn))
+                      editor=_watch_editor(cfg, client), music=_music_checker(cfg, client, conn),
+                      insights=_watch_insights(cfg))
     watcher.run(stop_after_s=args.minutes * 60 if args.minutes else None)
     print("\nStopped watching. Nothing is published. Review the clips with: python -m gta6clips clips")
     return 0
@@ -850,6 +856,71 @@ def _editor_factory(cfg, client):
         return Editor(conn=db.connect(cfg.path("paths.database"), threads=True), client=client, ffmpeg=ffmpeg,
                       writer=writer, edits_dir=edits, settings=settings, sounds=_sound_library(cfg, ffmpeg))
     return make
+
+
+def _insights_factory(cfg):
+    """Makes Insights (each with its own database connection) for the weekly look at the Shorts."""
+    from .insights import AnalyticsReader, ClaudePlaybookWriter, Insights, InsightsSettings
+    from .publish.schedule import SlotSettings
+
+    settings = InsightsSettings.from_config(cfg)
+    readers = {k: AnalyticsReader(u) for k, u in _uploaders(cfg).items()}
+    writer = ClaudePlaybookWriter(model=settings.model, effort=settings.effort) if env("ANTHROPIC_API_KEY") else None
+    tz = SlotSettings.from_config(cfg).tz
+    key = str(cfg.get("publish.clipskitty_channel", "") or "")
+
+    def make():
+        return Insights(conn=db.connect(cfg.path("paths.database"), threads=True), readers=readers,
+                        clipskitty_key=key, writer=writer, settings=settings, tz=tz)
+    return make
+
+
+def _watch_insights(cfg):
+    """The watcher's weekly look at the Shorts, or None when it's off or no channel is signed in."""
+    from .insights import InsightsSettings, InsightsWorker
+
+    if not InsightsSettings.from_config(cfg).enabled or not _uploaders(cfg):
+        return None
+    return InsightsWorker(_insights_factory(cfg))
+
+
+def _insights(cfg, conn, args) -> int:
+    from .insights import InsightsError, clip_facts, current_playbook
+
+    insights = _insights_factory(cfg)()
+    try:
+        if args.stats_only:
+            updated, problems = insights.refresh_stats()
+            book = None
+        else:
+            book = insights.run()
+            problems = []
+    except InsightsError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    finally:
+        insights.conn.close()
+    for p in problems:
+        print(f"  problem: {p}")
+    facts = clip_facts(conn, now=insights.now(), tz=insights.tz, min_days_live=insights.settings.min_days_live)
+    print(f"{len(facts)} uploaded Shorts with numbers:")
+    for f in facts:
+        kept = f"{f['kept_watching_pct']:.0f}% kept watching" if f["kept_watching_pct"] is not None else "-"
+        pct = f"{f['avg_view_pct']:.0f}% watched" if f["avg_view_pct"] is not None else "-"
+        print(f"  [{f['clip']}] {f['views']:>6} views  {kept:>18}  {pct:>12}  {f['likes']} likes  "
+              f"{f['version']}{'  (young)' if f.get('young') else ''}  {f['title'][:60]}")
+    book = book or current_playbook(conn)
+    if book:
+        print(f"\nPlaybook ({book.get('videos', '?')} Shorts):\n  {book['summary']}")
+        for x in book["lessons"]:
+            print(f"  - {x['text']} ({x['confidence']}; clips {', '.join(map(str, x['evidence'])) or 'none'})")
+        prev = book["previous_experiment"]
+        if prev["verdict"] != "none":
+            print(f"  Last experiment ({prev['name']}): {prev['verdict']}. {prev['why']}")
+        exp = book["experiment"]
+        print(f"  Experiment: {exp['name']}: {exp['change']} (judged by {exp['measure']})" if exp["name"]
+              else "  No experiment this week.")
+    return 0
 
 
 def _sound_library(cfg, ffmpeg):

@@ -76,8 +76,13 @@
   .actions button.danger { color: var(--danger); }
   .actions button:disabled { opacity: .5; cursor: default; }
   .confirm { font-size: 13px; display: flex; gap: 6px; align-items: center; }
-  #publish { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  #publish, #playbook { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
              padding: 14px 16px; }
+  #playbook h2 { margin: 0 0 6px; font-size: 15px; }
+  #playbook h2 small { font-weight: normal; color: var(--muted, inherit); }
+  #playbook p, #playbook li { margin: 4px 0; font-size: 14px; }
+  #playbook ul { margin: 4px 0; padding-left: 20px; }
+  #playbook .problem { color: var(--danger); }
   #publish h2 { margin: 0 0 6px; font-size: 15px; }
   #publish p { margin: 4px 0; font-size: 14px; }
   #publish .problem { color: var(--danger); }
@@ -177,6 +182,11 @@ function card(c) {
       failed: `<span class="bad">The upload failed.</span> ${esc(u.error)}`,
       interrupted: `<span class="bad">The upload was interrupted.</span> Check your channel before trying again; it may be there.`,
     }[u.state] || esc(u.state)}${u.url ? ` <a href="${esc(u.url)}" target="_blank" rel="noopener">Open on YouTube</a>` : ""}</div>`;
+  const s = c.stats;
+  const stats = !s ? "" : `<div class="upload">How it's doing (to ${esc(s.through_date)}): <b>${s.views}</b> views${
+      s.kept_pct != null ? ` · <b>${s.kept_pct}%</b> kept watching` : ""}${
+      s.avg_view_pct != null ? ` · ${Math.round(s.avg_view_pct)}% of it watched on average` : ""} · ${s.likes} likes · ${
+      s.shares} shares · ${s.subscribers} subscribers gained</div>`;
   const e = c.edit;
   const editable = !["published", "rejected"].includes(c.status);
   const editState = !e ? "" : e.state === "working" ? `<p><b>Claude is editing this clip…</b> It shows up here in a minute or two.</p>`
@@ -218,7 +228,7 @@ function card(c) {
         <span>score ${c.score ?? "–"}</span>${c.channel ? `<span>→ ${esc(c.channel)}</span>` : ""}</div>
       <div class="src" title="${esc(c.source_title)}">${esc(c.source_title)}</div>
       ${titleBlock}
-      ${upload}
+      ${upload}${stats}
       ${music}
       ${notes}
       ${editor}
@@ -303,12 +313,37 @@ async function load(onlyIfChanged = false) {
         <i>Remember for this creator's next videos</i>, then click <b>Re-render</b> here. You only do this once per
         streamer. <b>Too short or cut off:</b> it was already sent back once with a wider range; Re-render tries
         again, or send it to review as it is.</p></section>`
+      : tab === "published" ? `<section id="playbook"><h2>What the numbers say</h2><p>Checking…</p></section>`
       : "";
     list.innerHTML = panel + (data.clips.length ? data.clips.map(card).join("")
       : `<p class="empty">Nothing here.</p>`);
     if (tab === "approved") drawPublish();
+    if (tab === "published") drawPlaybook();
     list.querySelectorAll(".card").forEach(wire);
   } catch (err) { toast(`Couldn't load clips: ${err.message}`, true); }
+}
+
+async function drawPlaybook() {
+  const box = $("#playbook");
+  if (!box) return;
+  let b;
+  try { b = (await api("/api/insights")).playbook; }
+  catch (err) { box.innerHTML = `<h2>What the numbers say</h2><p class="problem">${esc(err.message)}</p>`; return; }
+  if (!b) {
+    box.innerHTML = `<h2>What the numbers say</h2><p>No weekly look yet. Once a week the watcher reads each Short's
+      YouTube numbers and Claude writes down what's working, for the editor to follow.</p>`;
+    return;
+  }
+  const made = new Date(b.created_at * 1000).toLocaleDateString(undefined, {weekday: "short", month: "short", day: "numeric"});
+  const prev = b.previous_experiment, exp = b.experiment;
+  box.innerHTML = `<h2>What the numbers say <small>(${esc(made)}, from ${b.videos} Shorts)</small></h2>
+    <p>${esc(b.summary)}</p>
+    ${b.lessons.length ? `<p><b>The editor follows these:</b></p><ul>${b.lessons.map(x => `<li>${esc(x.text)}
+      <small>(${esc(x.confidence)} confidence${x.evidence.length ? `; clips ${x.evidence.join(", ")}` : ""})</small></li>`).join("")}</ul>`
+      : "<p>No lessons yet: too few views to tell.</p>"}
+    ${prev.verdict !== "none" ? `<p><b>Last experiment</b> (${esc(prev.name)}): ${esc(prev.verdict)}. ${esc(prev.why)}</p>` : ""}
+    ${exp.name ? `<p><b>This week's experiment</b> (clips with even numbers try it): ${esc(exp.name)}. ${esc(exp.change)}
+      <small>Judged by ${esc(exp.measure)}.</small></p>` : ""}`;
 }
 
 async function drawPublish() {

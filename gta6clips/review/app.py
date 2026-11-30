@@ -16,6 +16,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from ..clipskitty import ClipsKittyClient, ClipsKittyError
+from ..insights import current_playbook, stats_for
 from ..publish.service import PublishService
 from .service import ReviewError, ReviewService
 
@@ -75,9 +76,15 @@ def create_app(service: ReviewService, client: ClipsKittyClient, publisher: Publ
                 d = c.as_dict()
                 d["upload"] = publisher.upload_for(c.id) if publisher is not None else None
                 d["channel"] = publisher.channel_for_streamer(c.streamer) if publisher is not None else ""
+                d["stats"] = stats_for(service.conn, c.id) if c.status == "published" else None
                 cards.append(d)
             return {"counts": service.counts(channel), "clips": cards, "followed": moved}
         return run(go)
+
+    @app.get("/api/insights")
+    def insights():
+        """The latest playbook (editor step 4), or null before the first weekly look."""
+        return run(lambda: {"playbook": current_playbook(service.conn)})
 
     def need_publisher() -> PublishService:
         if publisher is None:

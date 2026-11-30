@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 
 SUPPORTED = ("youtube",)
 HELD_UPLOADS_EVERY_S = 600.0
+INSIGHTS_EVERY_S = 3600.0          # how often the watcher asks whether the weekly look is due
 EDITOR_EVERY_S = 600.0           # how often the watcher looks for new clips to edit
 
 
@@ -69,7 +70,7 @@ class Watcher:
                  streamers: list[Streamer], writer: TitleWriter, make_session: SessionFactory,
                  check_live: Callable[[str], LiveCheck] = check_youtube_live, allow_non_gta: bool = False,
                  clip_source: TwitchClipSource | None = None, publisher=None, silent=None,
-                 compiler=None, compilation_writer=None, editor=None, music=None,
+                 compiler=None, compilation_writer=None, editor=None, music=None, insights=None,
                  clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep):
         self.cfg = cfg
         self.client = client
@@ -89,6 +90,8 @@ class Watcher:
         self.editor = editor             # an EditorWorker: Claude edits new clips in the background
         self._last_edit = -1e18
         self.music = music               # a MusicChecker: new clips are checked for licensed songs
+        self.insights = insights         # an InsightsWorker: the weekly look at how the Shorts did
+        self._last_insights = -1e18
         self._last_compile = -1e18
         self.sessions: dict[str, LiveSession] = {}      # streamer name -> session
         self.clip_source = clip_source        # Twitch's top GTA 6 clips, every twitch_clips.every_minutes
@@ -190,6 +193,9 @@ class Watcher:
                     log.exception("Problem checking clips for music")
             if self.editor is not None:
                 self.editor.tick()
+        if self.insights is not None and now - self._last_insights >= INSIGHTS_EVERY_S:
+            self._last_insights = now
+            self.insights.tick()         # in its own thread; it only runs when a week has passed
         if self.publisher is not None and now - self._last_held >= HELD_UPLOADS_EVERY_S:
             self._last_held = now
             try:

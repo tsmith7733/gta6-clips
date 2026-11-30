@@ -75,7 +75,8 @@ class Notifications:
     def __init__(self, notifier: DiscordNotifier | None = None, *, events: dict | None = None,
                  problem_repeat_s: float = 1800.0, clock: Callable[[], float] = time.monotonic):
         self.notifier = notifier
-        self.events = {"new_clips": True, "live": True, "published": True, "problems": True, **(events or {})}
+        self.events = {"new_clips": True, "live": True, "published": True, "problems": True, "insights": True,
+                       **(events or {})}
         self.problem_repeat_s = problem_repeat_s
         self.clock = clock
         self._last_problem: dict[str, float] = {}
@@ -106,6 +107,9 @@ class Notifications:
 
     def published(self, text: str) -> None:
         self._send("published", text)
+
+    def insights(self, text: str) -> None:
+        self._send("insights", text)
 
     def problem(self, text: str) -> None:
         key = text[:120]

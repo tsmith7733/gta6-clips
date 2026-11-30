@@ -200,6 +200,16 @@ editor:
   sounds: true               # sound effects and music in edits (stage 1 of the studio)
   sounds_dir: sounds         # sfx/ and music/ in here; starter effects are made by themselves
 
+# Editor step 4 (2026-11-30): once a week, read every uploaded Short's YouTube Analytics (read-only),
+# have Claude write a playbook of what works on the channel plus one experiment, and put both in
+# every edit brief. Its Claude call counts against editor.weekly_budget_usd (a few cents).
+insights:
+  enabled: true
+  every_days: 7
+  min_days_live: 2           # YouTube's numbers lag 1-2 days; younger Shorts are marked as still coming in
+  model: claude-opus-5-5
+  effort: medium
+
 # The music check (2026-11-25): GTA 6's radio plays licensed songs and YouTube blocks Shorts with one
 # (clip 107). Claude Haiku reads each clip's transcript and chat before review; a likely song moves the
 # clip to 'Needs a fix' with a note. Needs ANTHROPIC_API_KEY; well under a cent per clip.
@@ -280,6 +290,7 @@ notify:
   live: true                 # a stream started or stopped recording
   published: true            # an upload went through (with its YouTube link and time)
   problems: true             # warnings and errors, e.g. recording or a render failing
+  insights: true             # the weekly look at how the Shorts did (editor step 4)
   problem_repeat_minutes: 30 # the same problem at most this often
 
 # Clips that may show major story missions or the ending are held (status spoiler_hold)

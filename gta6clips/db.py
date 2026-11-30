@@ -209,6 +209,34 @@ CREATE TABLE IF NOT EXISTS music_checks (
     checked_at  TEXT NOT NULL
 );
 
+-- Each uploaded Short's YouTube Analytics totals, refreshed by the weekly look (insights.py).
+CREATE TABLE IF NOT EXISTS video_stats (
+    youtube_id      TEXT PRIMARY KEY,
+    ck_clip_id      INTEGER NOT NULL,
+    channel         TEXT NOT NULL DEFAULT '',
+    publish_at      TEXT NOT NULL DEFAULT '',
+    views           INTEGER NOT NULL DEFAULT 0,
+    engaged_views   INTEGER,              -- views that kept watching (not swiped away)
+    avg_view_s      REAL,
+    avg_view_pct    REAL,                 -- can pass 100 when people rewatch
+    likes           INTEGER NOT NULL DEFAULT 0,
+    comments        INTEGER NOT NULL DEFAULT 0,
+    shares          INTEGER NOT NULL DEFAULT 0,
+    subscribers     INTEGER NOT NULL DEFAULT 0,
+    through_date    TEXT NOT NULL DEFAULT '',   -- the last day the numbers cover
+    fetched_at      REAL NOT NULL
+);
+
+-- The weekly playbook: Claude's lessons from those numbers and the experiment it runs next.
+CREATE TABLE IF NOT EXISTS playbooks (
+    id          INTEGER PRIMARY KEY,
+    created_at  REAL NOT NULL,
+    data        TEXT NOT NULL,          -- {summary, lessons, previous_experiment, experiment}
+    videos      INTEGER NOT NULL DEFAULT 0,
+    model       TEXT NOT NULL DEFAULT '',
+    cost_usd    REAL NOT NULL DEFAULT 0
+);
+
 -- Small cached values (the Twitch GTA 6 game id).
 CREATE TABLE IF NOT EXISTS kv (
     key        TEXT PRIMARY KEY,
@@ -244,6 +272,10 @@ MIGRATIONS = {
     "vod_fails": {
         "impact_s": "REAL",          # the crash itself, in seconds of the stream
         "hd_start_s": "REAL",        # where hd_path starts, in seconds of the stream
+    },
+    "edits": {
+        "experiment": "TEXT NOT NULL DEFAULT ''",   # the playbook experiment running when it was made
+        "arm": "TEXT NOT NULL DEFAULT ''",          # test (told to try it) | control
     },
     "clips": {
         "review_from": "TEXT NOT NULL DEFAULT ''",   # pending_review | spoiler_hold before the owner decided

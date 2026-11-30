@@ -207,6 +207,10 @@ class EditBrief:
     overview: list[bytes] = field(default_factory=list)     # contact sheets of the whole clip
     bursts: list[tuple[beatlib.Moment, bytes]] = field(default_factory=list)   # close-ups of each moment
     chat: list[tuple[float, str]] = field(default_factory=list)   # (clip seconds, message), lag taken off
+    playbook: list[str] = field(default_factory=list)   # lessons from the channel's numbers (insights.py)
+    experiment: str = ""                    # this week's experiment, for clips in its test arm
+    experiment_name: str = ""
+    arm: str = ""                           # test | control | '' (no experiment running)
 
     def schema(self) -> dict:
         return plan_schema(self.sfx_ids, self.music_ids)
@@ -289,6 +293,12 @@ def brief_content(brief: EditBrief) -> list[dict]:
         text += f"\nLive chat ({len(brief.chat)} messages" + (f", every {step}th shown" if step > 1 else "") + \
             "):\n" + "\n".join(f"[{t:.1f}] {m[:80]}" for t, m in brief.chat[::step]) + "\n"
     text += (f"\n{brief.sounds}\n" if brief.sounds else "\n(No sound library: don't use sounds or music.)\n")
+    if brief.playbook:
+        text += ("\nWhat the channel's YouTube numbers say so far (weigh each by its confidence; the owner's "
+                 "suggestions below win where they disagree):\n" + "\n".join(f"- {n}" for n in brief.playbook) + "\n")
+    if brief.experiment:
+        text += ("\nThis week's experiment (this clip is in its test group, so do it where the clip allows; "
+                 f"say in your notes how you did):\n{brief.experiment}\n")
     if brief.owner_notes:
         text += "\nThe channel owner's suggestions from earlier edits (follow them):\n" + \
             "\n".join(f"- {n}" for n in brief.owner_notes) + "\n"
@@ -528,6 +538,8 @@ class Editor:
         lines = self.client.captions(clip_id)
         notes = json.loads(row["notes"] or "[]")
         loud = measure_moments(self.ffmpeg, source)
+        from ..insights import brief_notes
+        lessons, experiment, exp_name, arm = brief_notes(self.conn, clip_id)
         chat = self._chat(row)
         moments = beatlib.find_moments(loud, beatlib.motion_moments(beatlib.motion_series(self.ffmpeg, source)),
                                        beatlib.chat_moments([t for t, _ in chat], duration), duration)
@@ -545,7 +557,8 @@ class Editor:
                          owner_notes=self._feedback(), request=request,
                          sounds=self.sounds.describe() if self.sounds else "",
                          sfx_ids=tuple(self.sounds.ids("sfx")) if self.sounds else (),
-                         music_ids=tuple(self.sounds.ids("music")) if self.sounds else ())
+                         music_ids=tuple(self.sounds.ids("music")) if self.sounds else (),
+                         playbook=lessons, experiment=experiment, experiment_name=exp_name, arm=arm)
 
     def _chat(self, row: sqlite3.Row) -> list[tuple[float, str]]:
         """The live chat during the clip, as (clip seconds, message), moved back by the chat's lag."""
@@ -628,6 +641,8 @@ class Editor:
         try:
             source = self.edits_dir / f"clip{clip_id}_source.mp4"
             brief = self.brief(clip_id, source, request)
+            if brief.experiment_name:
+                self._finish(edit_id, experiment=brief.experiment_name, arm=brief.arm)
             data, plan, cost, whole, beats = self._plan(brief, clip_id)
             told = beatlib.beat_notes(whole, beats)
             if plan is None:
