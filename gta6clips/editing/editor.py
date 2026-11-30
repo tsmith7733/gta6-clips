@@ -211,6 +211,7 @@ class EditBrief:
     experiment: str = ""                    # this week's experiment, for clips in its test arm
     experiment_name: str = ""
     arm: str = ""                           # test | control | '' (no experiment running)
+    trends: list[str] = field(default_factory=list)   # what other channels' GTA 6 Shorts show (trends.py)
 
     def schema(self) -> dict:
         return plan_schema(self.sfx_ids, self.music_ids)
@@ -296,6 +297,10 @@ def brief_content(brief: EditBrief) -> list[dict]:
     if brief.playbook:
         text += ("\nWhat the channel's YouTube numbers say so far (weigh each by its confidence; the owner's "
                  "suggestions below win where they disagree):\n" + "\n".join(f"- {n}" for n in brief.playbook) + "\n")
+    if brief.trends:
+        text += ("\nWhat's drawing views in other channels' GTA 6 Shorts this week (ideas only, weaker than "
+                 "the channel's own numbers above; use one where this clip fits it):\n" +
+                 "\n".join(f"- {n}" for n in brief.trends) + "\n")
     if brief.experiment:
         text += ("\nThis week's experiment (this clip is in its test group, so do it where the clip allows; "
                  f"say in your notes how you did):\n{brief.experiment}\n")
@@ -538,8 +543,9 @@ class Editor:
         lines = self.client.captions(clip_id)
         notes = json.loads(row["notes"] or "[]")
         loud = measure_moments(self.ffmpeg, source)
-        from ..insights import brief_notes
+        from ..insights import brief_notes, trend_notes
         lessons, experiment, exp_name, arm = brief_notes(self.conn, clip_id)
+        trends = trend_notes(self.conn)[0]
         chat = self._chat(row)
         moments = beatlib.find_moments(loud, beatlib.motion_moments(beatlib.motion_series(self.ffmpeg, source)),
                                        beatlib.chat_moments([t for t, _ in chat], duration), duration)
@@ -558,7 +564,8 @@ class Editor:
                          sounds=self.sounds.describe() if self.sounds else "",
                          sfx_ids=tuple(self.sounds.ids("sfx")) if self.sounds else (),
                          music_ids=tuple(self.sounds.ids("music")) if self.sounds else (),
-                         playbook=lessons, experiment=experiment, experiment_name=exp_name, arm=arm)
+                         playbook=lessons, experiment=experiment, experiment_name=exp_name, arm=arm,
+                         trends=trends)
 
     def _chat(self, row: sqlite3.Row) -> list[tuple[float, str]]:
         """The live chat during the clip, as (clip seconds, message), moved back by the chat's lag."""

@@ -79,7 +79,9 @@
   #publish, #playbook { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
              padding: 14px 16px; }
   #playbook h2 { margin: 0 0 6px; font-size: 15px; }
-  #playbook h2 small { font-weight: normal; color: var(--muted, inherit); }
+  #playbook h2 small, #playbook h3 small { font-weight: normal; color: var(--muted, inherit); }
+  #playbook h3 { margin: 14px 0 4px; font-size: 14px; }
+  #playbook a { color: inherit; }
   #playbook p, #playbook li { margin: 4px 0; font-size: 14px; }
   #playbook ul { margin: 4px 0; padding-left: 20px; }
   #playbook .problem { color: var(--danger); }
@@ -343,7 +345,23 @@ async function drawPlaybook() {
       : "<p>No lessons yet: too few views to tell.</p>"}
     ${prev.verdict !== "none" ? `<p><b>Last experiment</b> (${esc(prev.name)}): ${esc(prev.verdict)}. ${esc(prev.why)}</p>` : ""}
     ${exp.name ? `<p><b>This week's experiment</b> (clips with even numbers try it): ${esc(exp.name)}. ${esc(exp.change)}
-      <small>Judged by ${esc(exp.measure)}.</small></p>` : ""}`;
+      <small>Judged by ${esc(exp.measure)}.</small></p>` : ""}
+    ${drawTrends(b.trends)}`;
+}
+
+function drawTrends(t) {
+  if (!t || !t.summary) return "";
+  const vids = t.trend_videos || {};
+  const cite = ev => ev.filter(id => vids[id]).map(id =>
+    `<a href="https://www.youtube.com/shorts/${encodeURIComponent(id)}" target="_blank" rel="noopener noreferrer"
+      title="${esc(vids[id].title)} (${esc(vids[id].channel)})">${Number(vids[id].views).toLocaleString()} views</a>`).join(", ");
+  const list = (label, notes) => notes && notes.length ? `<p><b>${label}</b></p><ul>${notes.map(x =>
+    `<li>${esc(x.text)} <small>(${cite(x.evidence)})</small></li>`).join("")}</ul>` : "";
+  return `<h3>Trending in other GTA 6 Shorts <small>(${t.videos} looked at; weaker than your own numbers)</small></h3>
+    <p>${esc(t.summary)}</p>
+    ${list("The editor tries these where a clip fits:", t.edit_notes)}
+    ${list("Title ideas (for your titles and the compilation titles):", t.title_notes)}
+    ${list("Moments drawing views (for you to know; clipping isn't changed):", t.moments)}`;
 }
 
 async function drawPublish() {

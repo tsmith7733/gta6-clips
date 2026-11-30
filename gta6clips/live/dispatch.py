@@ -94,6 +94,16 @@ def clipskitty_finder_options(options: dict) -> dict:
     return out
 
 
+def _title_trends(conn) -> str:
+    """This week's title patterns from other channels' GTA 6 Shorts (insights trends), for the
+    compilation title writer; '' when there are none."""
+    from ..insights import trend_notes
+
+    notes = trend_notes(conn)[1]
+    return ("\n\nTitle patterns drawing views in other GTA 6 Shorts this week (ideas, not rules; never "
+            "copy a title):\n" + "\n".join(f"- {n}" for n in notes)) if notes else ""
+
+
 class Dispatcher:
     def __init__(self, *, cfg: Config, client: ClipsKittyClient, conn: sqlite3.Connection,
                  streamers: list[Streamer], writer: TitleWriter, clock: Callable[[], float] = time.time,
@@ -373,6 +383,7 @@ class Dispatcher:
                                          score=window_clip_score(row),
                                          context=(f"This Short is a '{compilation_kind(self.conn, row['id'])}' "
                                                   f"compilation. Its moments, in order:\n{parts_context(parts)}"
+                                                  + _title_trends(self.conn)
                                                   if compiled else ""),
                                          check_length=not compiled)
             if compiled:

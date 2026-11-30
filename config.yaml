@@ -209,6 +209,17 @@ insights:
   min_days_live: 2           # YouTube's numbers lag 1-2 days; younger Shorts are marked as still coming in
   model: claude-opus-5-5
   effort: medium
+  # Step 5: other channels' GTA 6 Shorts of the week, read with the YouTube Data API (search.list,
+  # 100 quota units each, at most 12 searches) through the channel's sign-in. Claude's trend notes
+  # shape edits and compilation titles and are shown on the review page; they never change clipping.
+  trends:
+    enabled: true
+    searches: ["GTA 6 streamer", "GTA 6 stream clips", "GTA 6 funny moments"]
+    streamer_searches: true  # also "<name> GTA 6" for each permitted streamer
+    days: 7
+    per_search: 25
+    max_seconds: 180         # Shorts are up to 3 minutes
+    max_videos: 60           # the fastest-growing ones Claude reads
 
 # The music check (2026-11-25): GTA 6's radio plays licensed songs and YouTube blocks Shorts with one
 # (clip 107). Claude Haiku reads each clip's transcript and chat before review; a likely song moves the

@@ -6,7 +6,8 @@ Once a week (`insights.every_days`):
 2. `clip_facts` puts each Short's numbers next to what we know about it: streamer, length, Claude's
    edit or the original, which edit moves it used, its hook, its time slot, its experiment arm.
 3. Claude (`PlaybookWriter`) writes a playbook: a few lessons, each with the Shorts behind it and how
-   sure it is, a verdict on last week's experiment, and one experiment for the coming week.
+   sure it is, a verdict on last week's experiment, and one experiment for the coming week; and, from
+   other channels' GTA 6 Shorts of the week (trends.py, step 5), trend notes, marked weaker.
 4. `brief_notes` puts the lessons and, for half the clips (even clip ids: the test arm), the
    experiment into every edit brief.
 
@@ -269,6 +270,21 @@ Write the playbook:
   group) and edits the other half as usual (the control group), so phrase it as what to do
   differently in an edit. Pick something the numbers hint at but can't prove yet. Use an empty name
   when nothing is worth testing.
+- trends: if other channels' GTA 6 Shorts from the past week are given (trend_videos), what they
+  show. Their views depend on the channel's size and luck, and you only see title, length, posting
+  time, views, likes and comments: not their retention, not how they're edited. So these are weaker
+  than the channel's own numbers and never overrule a lesson. Cite video ids in evidence. Learn
+  mostly from Shorts like this channel's (clips of a streamer's GTA 6 stream, often found by a
+  streamer's name); skits, reactions and news Shorts are a different format, so only note them.
+  - summary: one or two sentences on what's drawing views this week.
+  - edit_notes: at most 4 things the editor can act on in one clip, only what titles and lengths
+    support (length, what to open on, the kind of moment to make the hook about, hook wording).
+    Never claim how their videos are edited.
+  - title_notes: at most 4 patterns in the strongest titles, for the owner's titles and the
+    compilation title writer. Never suggest copying a title.
+  - moments: at most 4 kinds of moments drawing views (police chases, glitches, NPC reactions...),
+    for the owner to know about.
+  Empty lists when nothing stands out; empty everything when no trend_videos are given.
 """
 
 
@@ -282,15 +298,22 @@ def playbook_schema() -> dict:
                 "required": ["verdict", "why"], "additionalProperties": False}
     experiment = {"type": "object", "properties": {"name": s, "change": s, "measure": s, "why": s},
                   "required": ["name", "change", "measure", "why"], "additionalProperties": False}
+    note = {"type": "object", "properties": {"text": s, "evidence": {"type": "array", "items": s}},
+            "required": ["text", "evidence"], "additionalProperties": False}
+    notes = {"type": "array", "items": note}
+    trends = {"type": "object", "properties": {"summary": s, "edit_notes": notes, "title_notes": notes,
+                                               "moments": notes},
+              "required": ["summary", "edit_notes", "title_notes", "moments"], "additionalProperties": False}
     return {"type": "object", "properties": {
         "summary": s, "lessons": {"type": "array", "items": lesson}, "previous_experiment": previous,
-        "experiment": experiment},
-        "required": ["summary", "lessons", "previous_experiment", "experiment"], "additionalProperties": False}
+        "experiment": experiment, "trends": trends},
+        "required": ["summary", "lessons", "previous_experiment", "experiment", "trends"],
+        "additionalProperties": False}
 
 
 class PlaybookWriter(Protocol):
-    def write(self, facts: list[dict], previous: dict | None):  # -> editing.editor.Answer
-        ...
+    def write(self, facts: list[dict], previous: dict | None, trends: list[dict] | None = None):
+        ...   # -> editing.editor.Answer
 
 
 class ClaudePlaybookWriter:
@@ -301,14 +324,44 @@ class ClaudePlaybookWriter:
 
         self._caller = ClaudePlanWriter(model=model, effort=effort, client=client)
 
-    def write(self, facts: list[dict], previous: dict | None):
+    def write(self, facts: list[dict], previous: dict | None, trends: list[dict] | None = None):
+        from .trends import for_prompt
+
         text = "The Shorts (oldest first):\n" + "\n".join(json.dumps(f, ensure_ascii=False) for f in facts)
         if previous:
+            previous = {k: v for k, v in previous.items() if k != "trends"}
             text += "\n\nLast week's playbook:\n" + json.dumps(previous, ensure_ascii=False)
+        if trends:
+            text += ("\n\ntrend_videos: other channels' GTA 6 Shorts of the past week, fastest-growing first:\n" +
+                     "\n".join(json.dumps(v, ensure_ascii=False) for v in for_prompt(trends)))
+        else:
+            text += "\n\nNo trend_videos this week."
         return self._caller._ask(PLAYBOOK_PROMPT, [{"type": "text", "text": text}], playbook_schema())
 
 
-def parse_playbook(data: dict, facts: list[dict], previous: dict | None) -> dict:
+def parse_trends(data: dict, videos: list[dict]) -> dict:
+    """The trends part of an answer: notes cite real trend videos (or are dropped), at most 4 each."""
+    from .trends import cited
+
+    known = {v["id"] for v in videos}
+    out: dict = {"summary": str(data.get("summary") or "").strip()[:600] if known else ""}
+    used: set[str] = set()
+    for key in ("edit_notes", "title_notes", "moments"):
+        notes = []
+        for item in (data.get(key) or []) if known else []:
+            text = str((item or {}).get("text") or "").strip()
+            evidence = [str(e) for e in (item or {}).get("evidence") or [] if str(e) in known]
+            if text and evidence:
+                notes.append({"text": text[:300], "evidence": evidence[:6]})
+        out[key] = notes[:4]
+        for n in out[key]:
+            used.update(n["evidence"])
+    out["videos"] = len(videos)
+    out["trend_videos"] = cited(videos, used)
+    return out
+
+
+def parse_playbook(data: dict, facts: list[dict], previous: dict | None, trends: list[dict] | None = None) -> dict:
     """Keeps the parts of Claude's answer that hold up: lessons cite real Shorts; a continued
     experiment stays exactly the one that was running."""
     known = {f["clip"] for f in facts}
@@ -334,7 +387,8 @@ def parse_playbook(data: dict, facts: list[dict], previous: dict | None) -> dict
     return {"summary": str(data.get("summary") or "").strip()[:1500], "lessons": lessons[:6],
             "previous_experiment": {"name": running.get("name", ""), "verdict": verdict,
                                     "why": str(prev.get("why") or "").strip()[:600]},
-            "experiment": experiment}
+            "experiment": experiment,
+            "trends": parse_trends(data.get("trends") or {}, trends or [])}
 
 
 def latest_playbook(conn: sqlite3.Connection) -> sqlite3.Row | None:
@@ -366,14 +420,23 @@ def brief_notes(conn: sqlite3.Connection, clip_id: int) -> tuple[list[str], str,
     return lessons, (exp["change"] if arm == "test" else ""), exp["name"], arm
 
 
+def trend_notes(conn: sqlite3.Connection) -> tuple[list[str], list[str]]:
+    """(this week's trend notes for edit briefs, trend notes for titles); empty without trends."""
+    book = current_playbook(conn)
+    t = (book or {}).get("trends") or {}
+    return [x["text"] for x in t.get("edit_notes") or []], [x["text"] for x in t.get("title_notes") or []]
+
+
 # -- the weekly run ------------------------------------------------------------------------
 
 class Insights:
     def __init__(self, *, conn: sqlite3.Connection, readers: dict[str, AnalyticsReader], clipskitty_key: str,
                  writer: PlaybookWriter | None, settings: InsightsSettings, tz,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time,
+                 trends: Callable[[sqlite3.Connection, datetime], tuple[list[dict], list[str]]] | None = None):
         self.conn = conn
+        self.trends = trends
         self.readers = readers
         self.clipskitty_key = clipskitty_key
         self.writer = writer
@@ -403,10 +466,18 @@ class Insights:
         if self.writer is None:
             raise InsightsError("The playbook needs ANTHROPIC_API_KEY in .env")
         previous = current_playbook(self.conn)
-        answer = self.writer.write(facts, previous)
+        videos: list[dict] = []
+        if self.trends is not None:
+            try:
+                videos, tproblems = self.trends(self.conn, self.now())
+            except Exception as exc:     # the trends are extra: the playbook goes ahead without them
+                videos, tproblems = [], [f"Trends: {exc}"]
+            for p in tproblems:
+                log.warning("Insights: %s", p)
+        answer = self.writer.write(facts, previous, videos)
         cost = record_usage(self.conn, model=answer.model, purpose="edit playbook", clip_id=None,
                             input_tokens=answer.input_tokens, output_tokens=answer.output_tokens, now=self.clock())
-        book = parse_playbook(answer.data, facts, previous)
+        book = parse_playbook(answer.data, facts, previous, videos)
         cur = self.conn.execute("INSERT INTO playbooks (created_at, data, videos, model, cost_usd) VALUES (?, ?, ?, ?, ?)",
                                 (self.clock(), json.dumps(book), len(facts), answer.model, cost))
         self.conn.commit()
@@ -426,6 +497,10 @@ def discord_summary(book: dict, facts: list[dict]) -> str:
         lines.append(f"Last experiment, {prev['name']}: **{prev['verdict']}**. {prev['why']}")
     if book["experiment"]["name"]:
         lines.append(f"Trying next on half the clips: **{book['experiment']['name']}**. {book['experiment']['change']}")
+    t = book.get("trends") or {}
+    if t.get("summary"):
+        lines.append(f"📈 Trending in GTA 6 Shorts ({t['videos']} looked at): {t['summary']}")
+        lines += [f"• Moment: {x['text']}" for x in t.get("moments") or []][:3]
     return "\n".join(lines)[:1900]
 
 

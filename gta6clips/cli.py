@@ -868,11 +868,31 @@ def _insights_factory(cfg):
     writer = ClaudePlaybookWriter(model=settings.model, effort=settings.effort) if env("ANTHROPIC_API_KEY") else None
     tz = SlotSettings.from_config(cfg).tz
     key = str(cfg.get("publish.clipskitty_channel", "") or "")
+    trends = _trends_gatherer(cfg, key)
 
     def make():
         return Insights(conn=db.connect(cfg.path("paths.database"), threads=True), readers=readers,
-                        clipskitty_key=key, writer=writer, settings=settings, tz=tz)
+                        clipskitty_key=key, writer=writer, settings=settings, tz=tz, trends=trends)
     return make
+
+
+def _trends_gatherer(cfg, key: str):
+    """Step 5: a function (conn, now) -> (other channels' GTA 6 Shorts of the week, problems), searching
+    through the Clips Kitty channel's sign-in; None when trends are off or nothing is signed in."""
+    from .trends import TrendReader, TrendSettings, gather, search_terms
+
+    settings = TrendSettings.from_config(cfg)
+    uploaders = _uploaders(cfg)
+    uploader = uploaders.get(key) or next(iter(uploaders.values()), None)
+    if not settings.enabled or uploader is None:
+        return None
+    streamers = load_streamers(cfg.path("paths.streamers"))
+
+    def run(conn, now):
+        ours = {r["youtube_id"] for r in conn.execute("SELECT youtube_id FROM publish_log WHERE youtube_id != ''")}
+        return gather(TrendReader(uploader), search_terms(settings, streamers), settings, now=now,
+                      exclude_ids=ours, exclude_channel=uploader.settings.title)
+    return run
 
 
 def _watch_insights(cfg):
@@ -920,6 +940,12 @@ def _insights(cfg, conn, args) -> int:
         exp = book["experiment"]
         print(f"  Experiment: {exp['name']}: {exp['change']} (judged by {exp['measure']})" if exp["name"]
               else "  No experiment this week.")
+        t = book.get("trends") or {}
+        if t.get("summary"):
+            print(f"\nTrending in other GTA 6 Shorts ({t['videos']} looked at):\n  {t['summary']}")
+            for label, key in (("Editor", "edit_notes"), ("Titles", "title_notes"), ("Moments", "moments")):
+                for x in t.get(key) or []:
+                    print(f"  {label}: {x['text']}")
     return 0
 
 

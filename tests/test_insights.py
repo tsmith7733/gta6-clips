@@ -131,8 +131,8 @@ class FakePlaybookWriter:
     def __init__(self, data):
         self.data, self.calls = data, []
 
-    def write(self, facts, previous):
-        self.calls.append((facts, previous))
+    def write(self, facts, previous, trends=None):
+        self.calls.append((facts, previous, trends))
         return Answer(self.data, "claude-opus-5-5", 20_000, 1_500)
 
 
