@@ -15,6 +15,7 @@ from typing import Callable
 from . import db
 from .clipskitty import ClipsKittyClient
 from .config import Config
+from .games import Game, gta6
 from .llm import ClipBrief, TitleWriter, TitleWriterError
 from .spoilers import KeywordSpoilerCheck, SpoilerCheck
 from .streamers import Streamer, require_permission
@@ -63,7 +64,7 @@ _HASHTAG = re.compile(r"(?<!\w)#[^\W\d]\w*")  # #word, not "#1"
 
 def clean_title(title: str) -> str:
     """Drops hashtags from a title (Clips Kitty appends the job's tags there); they go in `hashtags`."""
-    return " ".join(_HASHTAG.sub("", title).split()).strip(" |-·")
+    return " ".join(_HASHTAG.sub("", title).split()).strip(" |-Â·")
 
 
 def merge_hashtags(existing: list[str], required: list[str]) -> list[str]:
@@ -82,8 +83,9 @@ def merge_hashtags(existing: list[str], required: list[str]) -> list[str]:
     return out
 
 
-def required_hashtags(cfg: Config, streamer: Streamer) -> list[str]:
-    return merge_hashtags([], [*cfg.get("metadata.hashtags", []), streamer.hashtag])
+def required_hashtags(cfg: Config, streamer: Streamer, game: Game | None = None) -> list[str]:
+    tags = list(game.hashtags) if game is not None else list(cfg.get("metadata.hashtags", []))
+    return merge_hashtags([], [*tags, streamer.hashtag])
 
 
 @dataclass
@@ -101,7 +103,7 @@ def postprocess_video(client: ClipsKittyClient, conn: sqlite3.Connection, cfg: C
                       spoilers: SpoilerCheck | None = None,
                       chat_for: Callable[[float, float], list[str]] | None = None,
                       score: int | None = None, context: str = "",
-                      check_length: bool = True) -> list[ClipOutcome]:
+                      check_length: bool = True, game: Game | None = None) -> list[ClipOutcome]:
     """Credits, tags and titles every clip of one Clips Kitty video, and holds possible spoilers.
 
     `score` replaces Clips Kitty's score for these clips: our exact-moments plugin picks
@@ -118,7 +120,9 @@ def postprocess_video(client: ClipsKittyClient, conn: sqlite3.Connection, cfg: C
     """
     require_permission(streamer)
     spoilers = spoilers or KeywordSpoilerCheck.from_config(cfg)
-    tags = required_hashtags(cfg, streamer)
+    game = game or gta6(cfg)
+    tags = required_hashtags(cfg, streamer, game)
+    fallback_title = f"{streamer.name} {game.name} moment"
     min_s = float(cfg.get("clips.min_seconds", 15))
     max_s = float(cfg.get("clips.max_seconds", 45))
     outcomes: list[ClipOutcome] = []
@@ -145,16 +149,17 @@ def postprocess_video(client: ClipsKittyClient, conn: sqlite3.Connection, cfg: C
             transcript=transcript,
             duration_s=duration,
             context=context,
+            game=game.name,
         )
         try:
             suggestions = writer.write(brief)
             titles, hook = suggestions.titles, suggestions.hook
             written = suggestions.description
-            titles = [t for t in (clean_title(t) for t in titles) if t] or [f"{streamer.name} GTA 6 moment"]
+            titles = [t for t in (clean_title(t) for t in titles) if t] or [fallback_title]
         except TitleWriterError as exc:
             log.warning("Clip %s: %s. Keeping Clips Kitty's title.", clip_id, exc)
             notes.append(f"Title options unavailable: {exc}")
-            titles, hook = [brief.clipskitty_title or f"{streamer.name} GTA 6 moment"], ""
+            titles, hook = [brief.clipskitty_title or fallback_title], ""
             written = ""
 
         verdict = spoilers.check(source_title=source_title, clip_title=brief.clipskitty_title,

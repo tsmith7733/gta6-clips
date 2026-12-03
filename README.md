@@ -163,6 +163,14 @@ Too many or too few moments? Change `threshold` under `scoring:` in `config.yaml
 
 The words are under `spoilers:` in `config.yaml`. This applies to `vod` too.
 
+**Other games:** `scan` also takes the non-GTA streams of the streamers listed under `other_games: streamers:` in `config.yaml` (The Burnt Peanut: Rob Run, Halo...). The game's name comes from the stream title ("LIVE | ROB RUN | ..."). Those clips:
+- skip the GTA plugin, so Clips Kitty's own finder picks the moment, following `other_games: focus:`;
+- get the game's hashtag (`#RobRun`) instead of `#GTA6`, and titles that end in "| The Burnt Peanut Rob Run";
+- go to the same review page and channel as the GTA ones;
+- stay out of the driving-fail compilations.
+
+Add a game under `other_games: games:` to give it its own hashtags.
+
 ## Clip streams while they're live (Phase 3)
 
 `watch` keeps an eye on every permitted YouTube streamer. When one goes live with GTA 6 in the stream title, it records the stream in 1-minute pieces, reads the live chat, and scores it the same way `scan` does. A few minutes after a big moment it cuts that part out of the recording and sends it to Clips Kitty. The clips land in your review list like the others. Nothing is published.

@@ -12,6 +12,7 @@ from . import db
 from .clipskitty import ClipsKittyClient, ClipsKittyError
 from .clipskitty.readiness import check_readiness
 from .config import Config
+from .games import Game, gta6
 from .llm import TitleWriter
 from .postprocess import ClipOutcome, postprocess_video, required_hashtags
 from .sources import SourceInfo, looks_like_gta6, probe
@@ -42,21 +43,25 @@ class VodResult:
     waited: bool = True
 
 
-def job_options(cfg: Config, streamer: Streamer) -> dict:
+def job_options(cfg: Config, streamer: Streamer, game: Game | None = None) -> dict:
+    """The job body. GTA 6 (the default) goes through the GTA plugin; another game has no `pipeline`,
+    so Clips Kitty's own finder picks its moments, guided by that game's focus."""
     job = cfg.get("clipskitty.job", {}) or {}
+    game = game or gta6(cfg)
     options = {
         "gaming": bool(job.get("gaming", True)),
         "captions": bool(job.get("captions", True)),
-        "pipeline": {
+        "hashtags": required_hashtags(cfg, streamer, game),
+    }
+    if game.gta:
+        options["pipeline"] = {
             "id": cfg.require("clipskitty.gta_plugin_id"),
             "version": str(cfg.require("clipskitty.gta_plugin_version")),
-        },
-        "hashtags": required_hashtags(cfg, streamer),
-    }
+        }
     if job.get("max_clips"):
         options["max_clips"] = int(job["max_clips"])
-    if job.get("focus"):
-        options["focus"] = " ".join(str(job["focus"]).split())[:600]  # Clips Kitty's limit
+    if game.focus:
+        options["focus"] = game.focus[:600]  # Clips Kitty's limit
     return options
 
 

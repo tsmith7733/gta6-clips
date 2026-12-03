@@ -261,6 +261,7 @@ MIGRATIONS = {
         "moment_start_s": "REAL",                           # the clip we ask for, in seconds of the cut file
         "moment_end_s": "REAL",                             # (sent to the exact-moments plugin)
         "widened": "INTEGER NOT NULL DEFAULT 0",            # times the check sent it back wider
+        "game": "TEXT NOT NULL DEFAULT ''",               # games.Game.key: '' = GTA 6, else the other game
     },
     "publish_log": {
         "channel": "TEXT NOT NULL DEFAULT ''",   # '' = Clips Kitty's channel, else a publish.channels key
@@ -330,7 +331,7 @@ def add_window(conn: sqlite3.Connection, *, streamer: str, source_url: str, sour
 
 def update_window(conn: sqlite3.Connection, window_id: int, **fields) -> None:
     allowed = {"ck_job_id", "ck_video_id", "state", "error", "start_utc", "end_utc", "local_path", "finder",
-               "render_retries", "not_before", "focus", "moment_start_s", "moment_end_s", "widened"}
+               "render_retries", "not_before", "focus", "moment_start_s", "moment_end_s", "widened", "game"}
     bad = set(fields) - allowed
     if bad:
         raise ValueError(f"unknown window fields: {bad}")

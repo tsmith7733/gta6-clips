@@ -22,6 +22,7 @@ from .clipskitty import ClipsKittyClient, QueueFull
 from .clipskitty.readiness import check_readiness
 from .config import Config
 from .downloads import DownloadError, Fetcher
+from .games import Game, game_for, gta6, other_games_allowed
 from .llm import TitleWriter
 from .postprocess import ClipOutcome, postprocess_video
 from .scoring import PlannedWindow, ScoringSettings, WindowSettings, find_spikes, plan_windows, score_stream
@@ -67,8 +68,8 @@ class ScanResult:
     waited: bool = True
 
 
-def window_job_options(cfg: Config, streamer: Streamer) -> dict:
-    options = job_options(cfg, streamer)
+def window_job_options(cfg: Config, streamer: Streamer, game: Game | None = None) -> dict:
+    options = job_options(cfg, streamer, game)
     max_clips = (cfg.get("windows", {}) or {}).get("max_clips")
     if max_clips:
         options["max_clips"] = int(max_clips)
@@ -128,13 +129,19 @@ def run_scan(url: str, *, cfg: Config, client: ClipsKittyClient, conn: sqlite3.C
     log.info("%s by %s: permitted (%s)", info.title or url, streamer.name,
              streamer.permission_source or "no source noted")
 
+    game = gta6(cfg)
     if not looks_like_gta6(info.title, cfg.get("gta6.keywords", [])):
-        if not allow_non_gta:
+        if other_games_allowed(cfg, streamer.name):
+            game = game_for(cfg, info.title)
+            log.info("Not GTA 6: scanning as %s (other_games), with Clips Kitty's own finder", game.name)
+        elif not allow_non_gta:
             raise NotGta6(
                 f"This video's title doesn't mention GTA 6, so it wasn't scanned:\n  {info.title!r}\n"
-                "If it really is GTA 6, run the command again with --allow-non-gta."
+                "If it really is GTA 6, run the command again with --allow-non-gta. To clip this "
+                "streamer's other games too, add them to other_games.streamers in config.yaml."
             )
-        log.warning("The title doesn't mention GTA 6; scanning anyway because of --allow-non-gta.")
+        else:
+            log.warning("The title doesn't mention GTA 6; scanning anyway because of --allow-non-gta.")
     if info.live_status in ("is_live", "is_upcoming", "post_live"):
         raise ScanError("This stream is still live or still being processed by the platform. Scan it once "
                         "the recording is finished (live streams are Phase 3).")
@@ -182,15 +189,17 @@ def run_scan(url: str, *, cfg: Config, client: ClipsKittyClient, conn: sqlite3.C
     for w in planned:
         if any(_overlaps(w, r) for r in existing):
             continue
-        db.add_window(conn, streamer=streamer.name, source_url=info.url, source_title=info.title,
-                      ck_job_id=None, ck_video_id=None, state="planned", stream_id=stream["id"],
-                      offset_start_s=w.start_s, offset_end_s=w.end_s,
-                      start_utc=None if info.start_utc is None else info.start_utc + w.start_s,
-                      end_utc=None if info.start_utc is None else info.start_utc + w.end_s,
-                      score=w.score, reasons=w.reasons)
+        wid = db.add_window(conn, streamer=streamer.name, source_url=info.url, source_title=info.title,
+                            ck_job_id=None, ck_video_id=None, state="planned", stream_id=stream["id"],
+                            offset_start_s=w.start_s, offset_end_s=w.end_s,
+                            start_utc=None if info.start_utc is None else info.start_utc + w.start_s,
+                            end_utc=None if info.start_utc is None else info.start_utc + w.end_s,
+                            score=w.score, reasons=w.reasons)
+        if not game.gta:
+            db.update_window(conn, wid, game=game.key, finder="clipskitty")
 
     rows = [r for r in db.windows_for_stream(conn, stream["id"]) if r["state"] != "collected"]
-    options = window_job_options(cfg, streamer)
+    options = window_job_options(cfg, streamer, game)
     for row in rows:
         if row["state"] not in ("planned", "failed") or result.queue_full:
             continue
@@ -224,7 +233,8 @@ def run_scan(url: str, *, cfg: Config, client: ClipsKittyClient, conn: sqlite3.C
                                                      _offset + end_s + SPOILER_CHAT_MARGIN_S)]
 
         outcome.clips = postprocess_video(client, conn, cfg, streamer, video_id, writer, window_id=row["id"],
-                                          source_title=info.title, spoilers=spoilers, chat_for=chat_for)
+                                          source_title=info.title, spoilers=spoilers, chat_for=chat_for,
+                                          game=game)
         db.update_window(conn, row["id"], state="collected")
         outcome.state = "collected"
     return result

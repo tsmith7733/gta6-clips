@@ -248,6 +248,8 @@ class Compiler:
             " LEFT JOIN fail_checks f ON f.ck_clip_id = c.ck_clip_id"
             " WHERE f.ck_clip_id IS NULL AND c.streamer = ? AND c.status != 'spoiler_hold'"
             " AND c.created_at >= ? AND s.video_id NOT LIKE ? AND w.local_path != ''"
+            " AND w.game = ''"   # GTA 6 driving fails only: not the streamer's other games
+
             " ORDER BY c.ck_clip_id DESC",
             (streamer.name, self._since(), "%" + STREAM_SUFFIX)).fetchall()
 

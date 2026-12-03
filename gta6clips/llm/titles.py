@@ -57,6 +57,7 @@ class ClipBrief:
     transcript: str
     duration_s: float
     context: str = ""   # what happens, when we know it (a compilation's list of fails)
+    game: str = "GTA 6"  # games.Game.name: the streamer's other games go on the channel too
 
 
 @dataclass(frozen=True)
@@ -100,7 +101,8 @@ def brief_prompt(brief: ClipBrief) -> str:
     return (
         f"Streamer: {brief.streamer}\n"
         f"Stream title: {brief.source_title or '(unknown)'}\n"
-        f"Clip length: {brief.duration_s:.0f} seconds\n"
+        + (f"Game: {brief.game} (not GTA 6: write for this game)\n" if brief.game != "GTA 6" else "")
+        + f"Clip length: {brief.duration_s:.0f} seconds\n"
         f"Clips Kitty's draft title: {brief.clipskitty_title or '(none)'}\n"
         f"Line the clip was picked for: {brief.clipskitty_hook or '(none)'}\n\n"
         + (f"What happens in it:\n{brief.context}\n\n" if brief.context else "")
@@ -141,14 +143,18 @@ class ClipsKittyTitles:
     title stays as the second option.
     """
 
-    def __init__(self, suffix: str = ""):
+    def __init__(self, suffix: str = "", other_suffix: str = " | {streamer} {game}"):
         self.suffix = suffix
+        self.other_suffix = other_suffix
 
     def write(self, brief: ClipBrief) -> TitleSuggestions:
-        title = _clean(brief.clipskitty_title, MAX_TITLE_CHARS) or f"{brief.streamer} GTA 6 moment"
+        title = _clean(brief.clipskitty_title, MAX_TITLE_CHARS) or f"{brief.streamer} {brief.game} moment"
         titles = [title]
-        if self.suffix:
-            branded = title + self.suffix.format(streamer=brief.streamer)
+        suffix = self.suffix
+        if brief.game != "GTA 6":   # " | {streamer} GTA 6" would mislabel another game's clip
+            suffix = self.other_suffix
+        if suffix:
+            branded = title + suffix.format(streamer=brief.streamer, game=brief.game)
             if len(branded) <= MAX_TITLE_CHARS and brief.streamer.lower() not in title.lower():
                 titles = [branded, title]
         return TitleSuggestions(titles=titles, hook="")

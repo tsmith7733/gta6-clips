@@ -87,6 +87,30 @@ metadata:
   # because viewers search for the streamer. "" turns it off.
   title_suffix: " | {streamer} GTA 6"
 
+# The streamers' other games, on the same channel (owner, 2026-12-03: The Burnt Peanut finished GTA 6
+# and moved to Rob Run and Halo). `scan <url>` takes their non-GTA streams too. Those jobs have no GTA
+# plugin: Clips Kitty's own finder picks the moments, guided by `focus`. The game comes from the
+# stream title ("LIVE | ROB RUN | ..."); `games` sets the hashtags of known ones, others get
+# a hashtag of their name. Driving-fail compilations and trends stay GTA 6 only.
+other_games:
+  enabled: true
+  streamers: ["The Burnt Peanut"]
+  title_suffix: " | {streamer} {game}"
+  hashtags: ["#Shorts"]          # after the game's own
+  focus: >-
+    Funny or wild moments built around the streamer: his out-of-pocket one-liners
+    and roasts, trolling and banter with his friends, rage, dumb plans going wrong,
+    clutch plays and big fails, chaotic glitches, his reactions. Prefer a joke with
+    its punchline and his reaction over plain gameplay. Start right at the setup,
+    with no dead air, and end just after the payoff and his reaction: 20-40 seconds.
+  games:
+    - name: Rob Run
+      keywords: ["rob run", "robrun"]
+      hashtags: ["#RobRun"]
+    - name: Halo
+      keywords: ["halo"]
+      hashtags: ["#Halo"]
+
 # Phase 2: which moments of a stream are worth sending (python -m gta6clips scan <url>).
 # Each signal is compared with the same stream's own recent baseline, so big and
 # small channels are judged on their own normal.

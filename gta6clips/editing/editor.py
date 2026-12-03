@@ -62,7 +62,7 @@ def spent_this_week(conn: sqlite3.Connection, *, purpose_prefix: str = "edit", n
 
 EDIT_PROMPT = """\
 You are the editor for a YouTube Shorts channel that posts clips of streamers playing GTA 6 (Grand \
-Theft Auto VI). Each clip is already a finished vertical 1080x1920 Short made by another tool: the \
+Theft Auto VI), and some of their other games (the brief then names the game). Each clip is already a finished vertical 1080x1920 Short made by another tool: the \
 game fills the frame, the streamer's webcam (or avatar) sits in a box, and it may already have \
 captions burned in. Most clips are already decent. Your job is to make the moment land harder, not \
 to decorate: an edit that adds nothing is worse than no edit. The owner compared earlier edits with \
@@ -212,6 +212,7 @@ class EditBrief:
     experiment_name: str = ""
     arm: str = ""                           # test | control | '' (no experiment running)
     trends: list[str] = field(default_factory=list)   # what other channels' GTA 6 Shorts show (trends.py)
+    game: str = "GTA 6"                    # games.Game.name of the clip's stream
 
     def schema(self) -> dict:
         return plan_schema(self.sfx_ids, self.music_ids)
@@ -284,7 +285,10 @@ def brief_content(brief: EditBrief) -> list[dict]:
                      for m in sorted(brief.loud, key=lambda m: m.start)) or "(none)"
     cam = (f"[{', '.join(f'{x:.2f}' for x in brief.cam_box)}] (x, y, w, h as fractions of the frame)"
            if brief.cam_box else "unknown (no webcam box: don't use target cam)")
-    text = (f"Streamer: {brief.streamer}\nClip title: {brief.title}\nClip length: {brief.duration_s:.1f} s\n"
+    text = (f"Streamer: {brief.streamer}\n"
+            + (f"Game: {brief.game} (not GTA 6: the channel also posts this streamer's other games)\n"
+               if brief.game != "GTA 6" else "")
+            + f"Clip title: {brief.title}\nClip length: {brief.duration_s:.1f} s\n"
             f"Webcam box: {cam}\n")
     if brief.context:
         text += f"\nAbout this clip:\n{brief.context}\n"
@@ -546,6 +550,8 @@ class Editor:
         from ..insights import brief_notes, trend_notes
         lessons, experiment, exp_name, arm = brief_notes(self.conn, clip_id)
         trends = trend_notes(self.conn)[0]
+        win = self.conn.execute("SELECT game FROM windows WHERE id = ?", (row["window_id"],)).fetchone()
+        game = win["game"] if win and win["game"] else "GTA 6"   # windows.game: '' = GTA 6
         chat = self._chat(row)
         moments = beatlib.find_moments(loud, beatlib.motion_moments(beatlib.motion_series(self.ffmpeg, source)),
                                        beatlib.chat_moments([t for t, _ in chat], duration), duration)
@@ -565,7 +571,7 @@ class Editor:
                          sfx_ids=tuple(self.sounds.ids("sfx")) if self.sounds else (),
                          music_ids=tuple(self.sounds.ids("music")) if self.sounds else (),
                          playbook=lessons, experiment=experiment, experiment_name=exp_name, arm=arm,
-                         trends=trends)
+                         trends=trends if game == "GTA 6" else [], game=game)
 
     def _chat(self, row: sqlite3.Row) -> list[tuple[float, str]]:
         """The live chat during the clip, as (clip seconds, message), moved back by the chat's lag."""

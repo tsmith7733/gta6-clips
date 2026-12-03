@@ -104,6 +104,7 @@ def test_unpermitted_channel_downloads_nothing(ck, ck_state, conn, cfg, streamer
 
 
 def test_not_gta_is_refused_before_downloading(ck, conn, cfg, streamers, writer, fetcher, workdir):
+    cfg.data["other_games"]["enabled"] = False
     with pytest.raises(NotGta6):
         _scan(ck, conn, cfg, streamers, writer, fetcher, workdir, info=vod_info(title="Age of Empires 2"))
     assert fetcher.calls == []
