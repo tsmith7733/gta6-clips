@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gta6clips import db
-from gta6clips.review.app import create_app
+from gta6clips.review.app import RemoteAccess, create_app
 from gta6clips.review.service import ReviewError, ReviewService
 
 CREDIT = "\n\nClip from The Burnt Peanut\nhttps://www.youtube.com/@TheBurntPeanut"
@@ -160,6 +160,51 @@ def test_only_loopback_and_only_this_page_can_change_things(service, ck, ck_stat
     r = local.post("/api/clips/801/reject", content="x", headers={"Content-Type": "text/plain"})
     assert r.status_code == 415
     assert db.get_clip(conn, 801)["status"] == "pending_review"
+
+
+TS_HOST = "my-pc.tail1234.ts.net"
+
+
+def test_remote_access_only_for_the_listed_tailscale_user(service, ck, ck_state, conn, workdir):
+    _clip(ck_state, conn, 801)
+    remote = RemoteAccess(hosts=(TS_HOST,), users=("owner@example.com",), previews=workdir / "previews")
+    app = create_app(service, ck, remote=remote)
+    phone = TestClient(app, base_url=f"https://{TS_HOST}")
+    me = {"Tailscale-User-Login": "Owner@example.com"}
+    assert phone.get("/api/clips").status_code == 400                       # no Tailscale user
+    assert phone.get("/api/clips", headers={"Tailscale-User-Login": "x@example.com"}).status_code == 400
+    assert phone.get("/api/clips", headers=me).status_code == 200
+    r = phone.post("/api/clips/801/reject", json={}, headers={**me, "Origin": "https://127.0.0.1"})
+    assert r.status_code == 403
+    r = phone.post("/api/clips/801/reject", json={}, headers={**me, "Origin": f"https://{TS_HOST}"})
+    assert r.status_code == 200 and db.get_clip(conn, 801)["status"] == "rejected"
+    # A listed host with no listed users lets nobody in.
+    closed = TestClient(create_app(service, ck, remote=RemoteAccess(hosts=(TS_HOST,))),
+                        base_url=f"https://{TS_HOST}")
+    assert closed.get("/api/clips", headers=me).status_code == 400
+
+
+def test_remote_previews_are_local_copies_with_seeking(service, ck, ck_state, conn, workdir):
+    _clip(ck_state, conn, 801)
+    remote = RemoteAccess(hosts=(TS_HOST,), users=("owner@example.com",), previews=workdir / "previews")
+    app = create_app(service, ck, remote=remote)
+    me = {"Tailscale-User-Login": "owner@example.com"}
+    phone = TestClient(app, base_url=f"https://{TS_HOST}")
+    whole = phone.get("/media/801", headers=me)
+    assert whole.status_code == 200 and whole.content and (workdir / "previews" / "clip801.mp4").exists()
+    part = phone.get("/media/801", headers={**me, "Range": "bytes=0-9"})
+    assert part.status_code == 206 and part.content == whole.content[:10]
+    assert phone.get("/media/999", headers=me).status_code == 400            # not one of ours
+    local = TestClient(app, base_url="http://127.0.0.1:8770", follow_redirects=False)
+    assert local.get("/media/801").status_code == 307                       # this PC: straight from Clips Kitty
+
+
+def test_the_page_installs_as_an_app(page):
+    assert "manifest.webmanifest" in page.get("/").text
+    m = page.get("/manifest.webmanifest")
+    assert m.status_code == 200 and m.json()["display"] == "standalone"
+    assert page.get("/icon-192.png").headers["content-type"] == "image/png"
+    assert page.get("/icon-64.png").status_code == 404
 
 
 def test_status_moves_are_checked_in_the_database_too(conn, ck_state):

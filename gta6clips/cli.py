@@ -366,7 +366,7 @@ def _review(cfg, client, streamers, args) -> int:
     import threading
     import webbrowser
 
-    from .review.app import serve
+    from .review.app import RemoteAccess, serve
     from .review.service import ReviewService
 
     port = args.port or int(cfg.get("review.port", 8770))
@@ -384,11 +384,15 @@ def _review(cfg, client, streamers, args) -> int:
     make = _editor_factory(cfg, client)
     worker = EditorWorker(make) if make is not None else None
     url = f"http://127.0.0.1:{port}/"
+    remote = RemoteAccess.from_config(cfg)
     print(f"Review page: {url}  (Ctrl+C stops it; nothing is published from it)")
+    if remote.hosts:
+        who = ", ".join(remote.users) if remote.users else "nobody yet (set review.remote.users)"
+        print(f"From your phone: https://{remote.hosts[0]}/  (through tailscale serve; for {who})")
     if not args.no_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     serve(service, client, port=port, publisher=publisher, editor=worker,
-          auto_schedule=cfg.get("publish.auto_schedule", False) is True)
+          auto_schedule=cfg.get("publish.auto_schedule", False) is True, remote=remote)
     return 0
 
 

@@ -256,6 +256,11 @@ music_check:
 # Phase 4: the review page (python -m gta6clips review). Only ever on 127.0.0.1.
 review:
   port: 8770                 # not 8765, which is Clips Kitty's
+  # From your phone through Tailscale: `tailscale serve --bg 8770` on this PC, then open
+  # https://<hosts[0]>. Only requests for these host names, from these Tailscale logins, are let in.
+  remote:
+    hosts: []                # this PC's ts.net name, e.g. my-pc.tail1234.ts.net
+    users: []                # your Tailscale login (email); empty refuses every remote request
 
 # Phase 5: uploads to YouTube through Clips Kitty, from the review page's Approved tab
 # (or python -m gta6clips publish). Every upload is scheduled: it goes up private and YouTube

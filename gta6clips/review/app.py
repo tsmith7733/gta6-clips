@@ -3,17 +3,26 @@
 Listens on 127.0.0.1 only. Requests with another Host header are refused (no DNS rebinding), and
 every change is a JSON POST from this page's own origin, so another website can't approve or
 reject clips through the browser.
+
+From the owner's phone: `tailscale serve` proxies https://<pc>.<tailnet>.ts.net to this port.
+Those requests carry the ts.net name as Host (allowed in `review.remote.hosts`) and Tailscale's
+`Tailscale-User-Login` header, which must be one of `review.remote.users`; without a listed
+user every remote request is refused. Previews for them are served from a local copy, since
+the phone can't reach Clips Kitty.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
+import time
+from dataclasses import dataclass, field
 from importlib import resources
+from pathlib import Path
 from typing import Callable
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from ..clipskitty import ClipsKittyClient, ClipsKittyError
 from ..insights import current_playbook, stats_for
@@ -23,26 +32,97 @@ from .service import ReviewError, ReviewService
 log = logging.getLogger(__name__)
 
 LOOPBACK = ("127.0.0.1", "localhost")
+USER_HEADER = "tailscale-user-login"
+PREVIEW_KEEP_S = 2 * 86400
+
+
+@dataclass(frozen=True)
+class RemoteAccess:
+    """Who may use the page from another device, through `tailscale serve`."""
+    hosts: tuple[str, ...] = ()
+    users: tuple[str, ...] = ()
+    previews: Path | None = None     # where remote previews are copied
+
+    @classmethod
+    def from_config(cls, cfg) -> "RemoteAccess":
+        hosts = tuple(str(h).strip().lower() for h in (cfg.get("review.remote.hosts", []) or []) if str(h).strip())
+        users = tuple(str(u).strip().lower() for u in (cfg.get("review.remote.users", []) or []) if str(u).strip())
+        return cls(hosts, users, cfg.path("paths.database").parent / "previews" if hosts else None)
+
+    def allows(self, host: str, user: str) -> bool:
+        return host in self.hosts and bool(self.users) and user.strip().lower() in self.users
+
+
+@dataclass
+class _Previews:
+    """Local copies of Clips Kitty's renders, served with range requests to remote browsers."""
+    folder: Path
+    client: ClipsKittyClient
+    locks: dict[int, threading.Lock] = field(default_factory=dict)
+    guard: threading.Lock = field(default_factory=threading.Lock)
+
+    def file(self, clip_id: int) -> Path:
+        dest = self.folder / f"clip{int(clip_id)}.mp4"
+        with self.guard:
+            lock = self.locks.setdefault(clip_id, threading.Lock())
+        with lock:
+            if not dest.exists():
+                self._prune()
+                part = dest.with_suffix(".part")
+                self.client.download_media(clip_id, part)
+                part.replace(dest)
+        return dest
+
+    def _prune(self) -> None:
+        cutoff = time.time() - PREVIEW_KEEP_S
+        for f in self.folder.glob("clip*.mp4") if self.folder.exists() else ():
+            try:
+                if f.stat().st_mtime < cutoff:
+                    f.unlink()
+            except OSError:
+                pass
 
 
 def create_app(service: ReviewService, client: ClipsKittyClient, publisher: PublishService | None = None,
-               *, auto_schedule: bool = False, editor=None) -> FastAPI:
+               *, auto_schedule: bool = False, editor=None, remote: RemoteAccess | None = None) -> FastAPI:
     app = FastAPI(title="GTA 6 clips review", docs_url=None, redoc_url=None, openapi_url=None)
     lock = threading.Lock()          # one sqlite connection, shared by the worker threads
-    page = resources.files(__package__).joinpath("page.html").read_text(encoding="utf-8")
+    files = resources.files(__package__)
+    page = files.joinpath("page.html").read_text(encoding="utf-8")
+    remote = remote or RemoteAccess()
+    previews = _Previews(remote.previews, client) if remote.previews is not None else None
+
+    def is_remote(request: Request) -> bool:
+        return request.headers.get("host", "").split(":")[0].lower() not in LOOPBACK
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        host = request.headers.get("host", "").split(":")[0]
-        if host not in LOOPBACK:
-            return JSONResponse({"detail": "This page only answers on 127.0.0.1."}, status_code=400)
+        host = request.headers.get("host", "").split(":")[0].lower()
+        if host not in LOOPBACK and not remote.allows(host, request.headers.get(USER_HEADER, "")):
+            log.warning("Review page: refused a request for host %r (user %r)", host,
+                        request.headers.get(USER_HEADER, ""))
+            return JSONResponse({"detail": "This page only answers on 127.0.0.1 or to its owner."},
+                                status_code=400)
         if request.method == "POST":
             if not request.headers.get("content-type", "").startswith("application/json"):
                 return JSONResponse({"detail": "JSON only"}, status_code=415)
             origin = request.headers.get("origin")
-            if origin and origin.split("//", 1)[-1].split(":")[0] not in LOOPBACK:
+            from_host = origin.split("//", 1)[-1].split(":")[0].lower() if origin else ""
+            if origin and from_host != host and not (from_host in LOOPBACK and host in LOOPBACK):
                 return JSONResponse({"detail": "Changes are only accepted from this page."}, status_code=403)
         return await call_next(request)
+
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        return Response(files.joinpath("manifest.webmanifest").read_text(encoding="utf-8"),
+                        media_type="application/manifest+json")
+
+    @app.get("/icon-{size}.png")
+    def icon(size: int):
+        if size not in (180, 192, 512):
+            raise HTTPException(404)
+        return Response(files.joinpath(f"icon-{size}.png").read_bytes(), media_type="image/png",
+                        headers={"Cache-Control": "max-age=86400"})
 
     def run(fn: Callable):
         with lock:
@@ -179,18 +259,29 @@ def create_app(service: ReviewService, client: ClipsKittyClient, publisher: Publ
         return run(lambda: service.use_edit(clip_id).as_dict())
 
     @app.get("/media/{clip_id}")
-    def media(clip_id: int):
-        """Only clips we track; the browser then reads the file straight from Clips Kitty, which
-        serves range requests (seeking). Proxying it here leaked a connection whenever the
-        browser dropped a half-read video."""
+    def media(clip_id: int, request: Request):
+        """Only clips we track. On this PC the browser reads the file straight from Clips Kitty,
+        which serves range requests (seeking); proxying it here leaked a connection whenever the
+        browser dropped a half-read video. A remote browser can't reach Clips Kitty, so it gets a
+        local copy, served as a file (ranges included)."""
         run(lambda: service.card(clip_id))
-        return RedirectResponse(client.media_url(clip_id), status_code=307)
+        if not is_remote(request):
+            return RedirectResponse(client.media_url(clip_id), status_code=307)
+        if previews is None:
+            raise HTTPException(404, "No previews for remote browsers.")
+        try:
+            path = previews.file(clip_id)
+        except ClipsKittyError as exc:
+            raise HTTPException(502, f"Clips Kitty: {exc}") from exc
+        return FileResponse(path, media_type="video/mp4")
 
     return app
 
 
 def serve(service: ReviewService, client: ClipsKittyClient, *, port: int,
-          publisher: PublishService | None = None, auto_schedule: bool = False, editor=None) -> None:
+          publisher: PublishService | None = None, auto_schedule: bool = False, editor=None,
+          remote: RemoteAccess | None = None) -> None:
     import uvicorn
 
-    uvicorn.run(create_app(service, client, publisher, auto_schedule=auto_schedule, editor=editor), host="127.0.0.1", port=port, log_level="warning")
+    app = create_app(service, client, publisher, auto_schedule=auto_schedule, editor=editor, remote=remote)
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

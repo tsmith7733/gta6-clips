@@ -321,6 +321,17 @@ Approving writes the chosen title to Clips Kitty and checks that the clip's desc
 
 Fine edits (framing, captions, trimming) happen in the Clips Kitty studio. When you re-render a clip there, Clips Kitty gives it a new number; the page notices and follows it, keeping your decision. The list refreshes itself every 30 seconds while `watch` adds clips.
 
+### From your phone (Tailscale)
+
+The PC still does all the work, so it has to be on, with `review` running. [Tailscale](https://tailscale.com) joins the PC and your phone in a private network; the page never goes on the open internet.
+
+1. Install Tailscale on the PC and on your phone, and sign in to the same account on both.
+2. On the PC, run `tailscale serve --bg 8770`. It prints the PC's address, such as `https://my-pc.tail1234.ts.net`. The first time, it may ask you to turn on HTTPS for your tailnet.
+3. In `config.yaml`, set `review: remote: hosts:` to that name (without `https://`), and set `users:` to your Tailscale login. Then restart `review`.
+4. On the phone, open the address, then use **Add to Home Screen** (Safari's Share menu, or Chrome's ⋮ menu). It opens full-screen, like an app.
+
+Only that address, opened by a listed Tailscale login, gets in; with no `users` listed, nobody does. Previews on the phone are copies of Clips Kitty's renders kept in `data/previews` for two days.
+
 ## Publish on a schedule (Phase 5)
 
 Approved clips go to YouTube through Clips Kitty, each **scheduled for a time slot**: it uploads right away as **private**, and YouTube makes it public at the slot's time. Nothing is ever uploaded public, and only approved clips are uploaded.
