@@ -321,6 +321,14 @@ Approving writes the chosen title to Clips Kitty and checks that the clip's desc
 
 Fine edits (framing, captions, trimming) happen in the Clips Kitty studio. When you re-render a clip there, Clips Kitty gives it a new number; the page notices and follows it, keeping your decision. The list refreshes itself every 30 seconds while `watch` adds clips.
 
+### Start with Windows
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1
+```
+
+This adds two Task Scheduler tasks, `gta6clips watch` and `gta6clips review`, which start a minute after you log on, under your account, with no window. `scripts\autostart.ps1` keeps each one running. Before the watcher starts, it waits for Clips Kitty, and opens Clips Kitty if it isn't answering after a minute. If either one stops, it's started again: 30 s later after a long run, and up to 10 min later after quick failures. The starts and stops are written to `logs\autostart.log`, console output goes to `logs\watch.*.log` and `logs\review.*.log`, and everything else goes to `logs\orchestrator.log` as usual. Don't also run `watch` or `review` by hand while these run. To take the tasks away (this also stops both), run the same command with `-Remove`.
+
 ### From your phone (Tailscale)
 
 The PC still does all the work, so it has to be on, with `review` running. [Tailscale](https://tailscale.com) joins the PC and your phone in a private network; the page never goes on the open internet.
