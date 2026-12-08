@@ -32,6 +32,17 @@ $arguments = if ($What -eq 'review') { '-m gta6clips review --no-browser' } else
 $delay = 30
 Write-Journal 'supervisor started'
 while ($true) {
+    # One already running (its supervisor was stopped, or it was started by hand): look after that
+    # one instead of starting a second.
+    $running = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" |
+        Where-Object { $_.CommandLine -match "gta6clips $What" } | Select-Object -First 1
+    if ($running) {
+        Write-Journal "already running (pid $($running.ProcessId)); waiting for it to stop"
+        Wait-Process -Id $running.ProcessId -ErrorAction SilentlyContinue
+        Write-Journal 'it stopped; starting again in 30 s'
+        Start-Sleep -Seconds 30
+        continue
+    }
     if ($What -eq 'watch') {
         $waited = 0
         while (-not (Test-ClipsKitty)) {

@@ -13,8 +13,10 @@ foreach ($what in 'watch', 'review') {
         Write-Output "Removed $name"
         continue
     }
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-        -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -What $what"
+    # conhost --headless: no window at all. With Windows Terminal as the default terminal, a
+    # -WindowStyle Hidden PowerShell still shows a terminal window, and closing it stops the supervisor.
+    $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\conhost.exe" `
+        -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$script`" -What $what"
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
     $trigger.Delay = 'PT1M'          # let Clips Kitty and Tailscale come up first
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
