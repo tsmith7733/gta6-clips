@@ -13,7 +13,7 @@ from typing import Protocol
 from .chat import SUPPORTED_PLATFORMS, ChatMessage, read_youtube_live_chat
 from .media import measure_loudness
 from .scoring import clock as _clock
-from .sources import SourceInfo
+from .sources import SourceInfo, ytdlp_opts
 from .streamers import Streamer, require_permission
 
 log = logging.getLogger(__name__)
@@ -44,8 +44,8 @@ class YtDlpFetcher:
     def _ydl(self, extra: dict):
         import yt_dlp  # loaded only when something is downloaded
 
-        opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "noprogress": True,
-                "ffmpeg_location": str(self.ffmpeg), **extra}
+        opts = ytdlp_opts(quiet=True, no_warnings=True, noplaylist=True, noprogress=True,
+                          ffmpeg_location=str(self.ffmpeg), **extra)
         return yt_dlp.YoutubeDL(opts)
 
     def _folder(self, info: SourceInfo) -> Path:

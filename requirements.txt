@@ -7,6 +7,6 @@ PyYAML>=6.0
 tzdata>=2024.1
 uvicorn>=0.30
 # Site extractors break when sites change: keep yt-dlp current (pip install -U yt-dlp).
-yt-dlp>=2026.10.26
+yt-dlp[default]>=2026.12.6   # [default] brings yt-dlp-ejs, needed when signed in (youtube_sign_in)
 pytest>=8
 pillow>=11

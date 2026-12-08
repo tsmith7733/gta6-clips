@@ -166,7 +166,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     setup_logging(cfg.path("paths.logs"), verbose=args.verbose)
     from . import notify
+    from .sources import set_sign_in
     notifications = notify.setup(cfg)
+    set_sign_in(cfg)
     if args.command == "notify-test":
         if not notifications.on:
             print("No Discord webhook: put DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/... in .env",

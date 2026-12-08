@@ -176,6 +176,14 @@ live:
 # (frames of its recording, transcript, chat) and, once there are min_fails unused fails, the
 # strongest are joined into one Short that goes through Clips Kitty and the review page like any
 # clip. Needs ANTHROPIC_API_KEY in .env. `compile --dry-run` shows what's been found (no API calls).
+# Your YouTube sign-in for finished streams YouTube has put behind an age check ("Sign in to confirm
+# your age"). Used by scan, hunt and compile only, never by the live watcher's checks or recordings.
+# browser: "firefox" (or "firefox:<profile>"): sign in to YouTube in Firefox once. Chrome and Edge lock
+# their cookies so other programs can't read them. Or cookies_file: a cookies.txt (keep it in secrets/).
+youtube_sign_in:
+  browser: "firefox"
+  cookies_file: ""
+
 compilations:
   enabled: true
   streamers: ["The Burnt Peanut"]

@@ -8,6 +8,36 @@ from urllib.parse import urlparse
 
 log = logging.getLogger(__name__)
 
+# The owner's YouTube sign-in for finished streams that YouTube puts behind an age check (config
+# youtube_sign_in): yt-dlp reads it from a browser's cookies (Firefox; Chrome and Edge encrypt theirs
+# so only they can read them) or a cookies.txt. Used for probes and downloads of finished streams only,
+# never for the watcher's live checks or recordings.
+_sign_in: dict = {}
+
+
+def set_sign_in(cfg) -> dict:
+    """Reads config youtube_sign_in (browser: firefox[:profile] | cookies_file: path) once at start."""
+    global _sign_in
+    browser = str(cfg.get("youtube_sign_in.browser") or "").strip()
+    cookies = str(cfg.get("youtube_sign_in.cookies_file") or "").strip()
+    if browser:
+        name, _, profile = browser.partition(":")
+        _sign_in = {"cookiesfrombrowser": (name.lower(), profile or None, None, None)}
+    elif cookies:
+        _sign_in = {"cookiefile": str(cfg.path("youtube_sign_in.cookies_file"))}
+    else:
+        _sign_in = {}
+    if _sign_in:
+        # Signed in, YouTube serves the full web player, whose challenges need a JavaScript runtime
+        # (Deno or Node) and the yt-dlp-ejs solver (yt-dlp[default]).
+        _sign_in["js_runtimes"] = {"deno": {"path": None}, "node": {"path": None}}
+    return dict(_sign_in)
+
+
+def ytdlp_opts(**opts) -> dict:
+    """yt-dlp options for a finished stream, with the owner's sign-in when one is set."""
+    return {**_sign_in, **opts}
+
 
 class SourceError(Exception):
     """The link couldn't be read."""
@@ -43,7 +73,7 @@ def probe(url: str) -> SourceInfo:
     platform = platform_of(url)
     import yt_dlp  # imported here so tests and other commands don't need it loaded
 
-    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True}
+    opts = ytdlp_opts(quiet=True, no_warnings=True, skip_download=True, noplaylist=True)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)

@@ -28,7 +28,7 @@ from .exact import LAUGH
 from .llm.fails import ClipEvidence, FailJudge, FailJudgeError
 from .media import _popen_kwargs
 from .scan import ScanError, _load_chat
-from .sources import SourceInfo, looks_like_gta6, probe
+from .sources import SourceInfo, looks_like_gta6, probe, ytdlp_opts
 from .streamers import Streamer, permitted_streamer_for
 from .vod import NotGta6
 
@@ -119,8 +119,8 @@ def resolve_low_url(info: SourceInfo, video_format: str) -> tuple[str, dict]:
     """The low-resolution video stream's URL and the headers it needs (one yt-dlp lookup)."""
     import yt_dlp
 
-    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True,
-            "format": video_format}
+    opts = ytdlp_opts(quiet=True, no_warnings=True, skip_download=True, noplaylist=True,
+                      format=video_format)
     with yt_dlp.YoutubeDL(opts) as ydl:
         data = ydl.extract_info(info.url, download=False)
     fmt = (data.get("requested_formats") or [data])[0]

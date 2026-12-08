@@ -227,6 +227,8 @@ To mine his finished streams for a best-of, run `hunt`. It reads each GTA 6 stre
 .venv\Scripts\python.exe -m gta6clips hunt <stream link>   # just this one
 ```
 
+If YouTube says a stream needs you to "confirm your age", `scan`, `hunt` and `compile` can use your YouTube sign-in. Sign in to YouTube in Firefox with an age-verified account and set `youtube_sign_in.browser: "firefox"` in `config.yaml`. Chrome and Edge encrypt their cookies so no other program can read them; a cookies.txt in `secrets/` (`youtube_sign_in.cookies_file`) works too. Signed in, yt-dlp needs a JavaScript runtime (Node or Deno) and `yt-dlp-ejs` (in requirements). The live watcher never uses the sign-in.
+
 It refuses while a live stream is being recorded, because many YouTube reads at once can get the PC flagged as a bot and block the recording. A stream it already searched is skipped next time, except for moments it hasn't checked.
 
 The card's notes list the clips it's made from. `--drop` works until you approve it. Needs `ANTHROPIC_API_KEY` in `.env`; without it compilations are off and everything else runs as before.
