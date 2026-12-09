@@ -350,7 +350,9 @@ class PublishService:
                 continue
             edit = self.edit_to_upload(clip_id)
             body = self._body(row, rfc3339(when), edit)
-            if key or edit is not None:
+            # Clips Kitty's own channel goes up directly too when we can reach it (publish.clipskitty_channel):
+            # Clips Kitty 2.1.0 accepted clip 242's publish twice and then had no record of it (2026-12-08).
+            if key or edit is not None or self.clipskitty_key in self.uploaders:
                 error = self._upload_direct(self._uploader_key(key), row, body, edit)
                 if error:
                     skipped.append({"clip_id": clip_id, "reason": error})

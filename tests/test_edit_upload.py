@@ -84,7 +84,10 @@ def test_edits_and_originals_share_the_channels_slots(conn, ck, ck_state, edits_
     plan = pub.plan()
     assert len({i.publish_at for i in plan.items}) == 2                        # one clip per slot
     pub.execute([i.as_dict() for i in plan.items])
-    assert [c for c, _ in ck_state.publishes] == [902]                         # the original via Clips Kitty
+    assert ck_state.publishes == []                     # the original goes up directly too, not via Clips Kitty
+    rows = {r["ck_clip_id"]: r for r in db.publishes(conn, db.LIVE_PUBLISH_STATES)}
+    assert rows[902]["channel"] == "roasted_clipz" and rows[902]["edit_id"] is None
+    assert rows[901]["edit_id"] is not None
     _clip(ck_state, conn, 903, start=500, end=520)
     _approve(conn, 903)
     taken = {r["publish_at"] for r in db.publishes(conn, db.LIVE_PUBLISH_STATES)}
