@@ -36,6 +36,7 @@ EDIT_ESTIMATE_USD = 0.40        # what one edit (plan + check + a fix) may cost,
 FRAMES = 12                     # frames of the clip in a brief without contact sheets (tests)
 FRAME_WIDTH = 360
 STALE_WORK_S = 30 * 60          # an edit still 'working' after this was interrupted
+INTERRUPTED = "interrupted (the watcher or the PC stopped mid-edit)"
 
 
 def price(model: str, input_tokens: int, output_tokens: int) -> float:
@@ -514,11 +515,31 @@ class Editor:
             "ORDER BY c.created_at DESC", names).fetchall()
         return [int(r[0]) for r in rows]
 
+    def interrupted(self) -> list[int]:
+        """Marks edits left 'working' by a stopped watcher or a restarted PC as failed (an upload waits on a
+        working edit), and returns the clips to edit again: still in review or approved, and not
+        interrupted before (so a clip that keeps breaking the editor isn't retried for ever)."""
+        stale = self.conn.execute("SELECT id, ck_clip_id FROM edits WHERE state = 'working' AND updated_at <= ?",
+                                  (self.clock() - STALE_WORK_S,)).fetchall()
+        again = []
+        for row in stale:
+            clip_id = int(row["ck_clip_id"])
+            before = self.conn.execute("SELECT 1 FROM edits WHERE ck_clip_id = ? AND error = ?",
+                                       (clip_id, INTERRUPTED)).fetchone()
+            self._finish(int(row["id"]), state="failed", error=INTERRUPTED)
+            status = self.conn.execute("SELECT status FROM clips WHERE ck_clip_id = ?", (clip_id,)).fetchone()
+            if before is None and status is not None and status[0] in ("pending_review", "spoiler_hold",
+                                                                       "approved"):
+                again.append(clip_id)
+            log.warning("Clip %s's edit %s was interrupted%s", clip_id, row["id"],
+                        "; editing it again" if clip_id in again else "")
+        return again
+
     def run_once(self) -> list[EditResult]:
         if not self.settings.enabled:
             return []
         done = []
-        for clip_id in self.waiting()[: self.settings.per_run]:
+        for clip_id in (self.interrupted() + self.waiting())[: self.settings.per_run]:
             if not self.can_afford():
                 log.info("The editor has spent $%.2f of its $%.2f this week; no more edits until some of it "
                          "is 7 days old.", self.spent(), self.settings.weekly_budget_usd)

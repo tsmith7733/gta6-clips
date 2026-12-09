@@ -244,3 +244,17 @@ def test_the_review_page_shows_and_drops_the_edit(tmp_path):
     assert worker.asked == [(7, "more zoom")]
     assert [r[0] for r in editor.conn.execute("SELECT text FROM editor_feedback")] == ["more zoom"]
     assert app.post("/api/clips/7/edit/drop", json={}).json()["edit"]["state"] == "dropped"
+
+
+def test_an_interrupted_edit_is_failed_and_tried_once_more(tmp_path):
+    editor = _editor(tmp_path, FakeWriter())
+    editor.conn.execute("UPDATE clips SET status = 'approved' WHERE ck_clip_id = 7")
+    editor.conn.execute("INSERT INTO edits (ck_clip_id, state, request, created_at, updated_at) "
+                        "VALUES (7, 'working', '', ?, ?)", (NOW - 7200, NOW - 7200))
+    editor.conn.execute("INSERT INTO edits (ck_clip_id, state, request, created_at, updated_at) "
+                        "VALUES (8, 'working', '', ?, ?)", (NOW, NOW))       # still running: left alone
+    assert editor.interrupted() == [7]
+    states = dict(editor.conn.execute("SELECT ck_clip_id, state FROM edits").fetchall())
+    assert states == {7: "failed", 8: "working"}
+    editor.conn.execute("UPDATE edits SET state = 'working', updated_at = ? WHERE ck_clip_id = 7", (NOW - 7200,))
+    assert editor.interrupted() == []        # interrupted before: failed, not tried again
