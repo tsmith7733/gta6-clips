@@ -22,7 +22,7 @@ clipskitty:
   url: http://127.0.0.1:8765
   # The Clips Kitty version this orchestrator was tested against. A different
   # version is allowed but logged as a warning.
-  tested_version: "2.1.0"
+  tested_version: "3.0.0"
   # The GTA plugin that finds the moments in every job (installed in Clips Kitty).
   gta_plugin_id: colingpt9/gta-vi-highlights
   gta_plugin_version: "0.4.1"

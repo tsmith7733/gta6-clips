@@ -34,7 +34,7 @@ The owner runs this on **Windows with an NVIDIA GPU**, with Clips Kitty installe
 - Secrets live only in `.env`, which is gitignored. `streamers.yaml` is edited by the owner. Don't rewrite their entries.
 - Ask the owner before installing anything system-wide. Installing into `.venv` is fine.
 - Resolve the Twitch GTA 6 game ID at runtime (Helix `GET /games?name=Grand Theft Auto VI`) and cache it. Don't hardcode it.
-- Clips Kitty is AGPL-3.0. Integrate with it over its HTTP API and plugin contract only. Don't copy its source into this repo.
+- Clips Kitty is Apache-2.0 since 3.0.0 (AGPL-3.0 before). Integrate with it over its HTTP API and plugin contract only. Don't copy its source into this repo.
 
 ## Architecture (planned)
 
@@ -65,6 +65,7 @@ watcher → recorders (+ chat) → spike detector → window cutter → Clips Ki
 - A clip's `path` from the API is the unvirtualized `%LOCALAPPDATA%\Clips Studio\...`. On the Store build the file is really under `Packages\ClipsStudio.ClipsStudio_*\LocalCache\Local\Clips Studio\...`, so use `/media/{clip_id}` rather than the path.
 - YouTube live offers only separate video and audio HLS formats (no combined format), so a Phase 3 recorder must merge two inputs (streamlink does this itself).
 - `POST /jobs` and `/videos/local` return `{"job_id": null, "already_processed": true}` for repeats. Check for a null `job_id` instead of assuming a job was created. A 409 means the queue is full.
+- **3.0.0** (installed 2026-12-11, the Store updated it): the API is a superset of 2.1.0's (diffed `docs/API.md`). Verified with job 254 (window 147's recording, exact-moments 90-128 s → clip 243, 88.8-131.3 s, split, `by: creator`): `/videos/local`, `/videos/{id}/clips`, `/media`, `PATCH /clips`, `GET /clips/{id}/publish` all as before. New: clip JSON `edited_at` and `media_version` (a clip can keep its id while its file is rewritten in place by the app's Make clips again), Clips Kitty's own editor and AI Chat (don't use them for our clips), end card off by default. It now knows the `twitch.context.read` permission, so the modified GTA plugin copy could be swapped for the unmodified one (not done yet).
 - Use only the endpoints that `docs/API.md` (in the clips-studio repo) marks as supported. Record the Clips Kitty version we tested against in `config.yaml → clipskitty.tested_version`, and log a warning if `GET /health` reports another version.
 
 ## Configuration files
@@ -135,7 +136,7 @@ The cloud dev container can't reach YouTube (the proxy blocks it) or Clips Kitty
 
 ## Reference repos reviewed (Nov 2026)
 
-- `ColinGPT9/clips-studio` (Clips Kitty): AGPL-3.0, active. It's the clip engine (see above). Docs worth rereading: `docs/API.md`, `docs/developers/steps.md`, `docs/developers/security.md`, `docs/GAMING.md`.
+- `ColinGPT9/clips-studio` (Clips Kitty): Apache-2.0 since 3.0.0 (AGPL-3.0 before), active. It's the clip engine (see above). Docs worth rereading: `docs/API.md`, `docs/developers/steps.md`, `docs/developers/security.md`, `docs/GAMING.md`.
 - `ColinGPT9/Grand-Theft-Auto-6-Clips-Kitty-Plugin` (`colingpt9/gta-vi-highlights`): MIT. Reviewed at 0.4.1: its permissions are `video.read`, `transcript.read`, `ffmpeg`, `ollama` and `twitch.context.read`; it has no network, subprocess or eval calls in `src/`; and its runtime imports are the standard library plus the Clips Kitty SDK. Its dialogue fallback uses a local Ollama model only, and without one it falls back to its rules.
 - `mutonby/openshorts`: MIT, except `cloud/`, which is under a commercial license. Its `twitch_signals.py` (Helix clip heat) is worth learning from for the spike detector.
 - `xenova/chat-downloader`: MIT. Its last commit is from Sep 2023 and it has no Kick support. Use it behind a chat adapter so it can be swapped out.
