@@ -506,13 +506,15 @@ class Editor:
                                  (clip_id, self.clock() - STALE_WORK_S)).fetchone() is not None
 
     def waiting(self) -> list[int]:
-        """Clips waiting for review that have never been edited, newest first."""
+        """Clips waiting for review that have never been edited, newest first. An edit that failed only
+        because the Anthropic account had no credit doesn't count: the clip is tried again later."""
         names = self.settings.streamers
         where = f" AND c.streamer IN ({','.join('?' * len(names))})" if names else ""
         rows = self.conn.execute(
             "SELECT c.ck_clip_id FROM clips c WHERE c.status IN ('pending_review', 'spoiler_hold')"
-            f"{where} AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.ck_clip_id = c.ck_clip_id) "
-            "ORDER BY c.created_at DESC", names).fetchall()
+            f"{where} AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.ck_clip_id = c.ck_clip_id "
+            "AND NOT (e.state = 'failed' AND e.error LIKE ?)) "
+            "ORDER BY c.created_at DESC", [*names, f"%{NO_CREDIT}%"]).fetchall()
         return [int(r[0]) for r in rows]
 
     def interrupted(self) -> list[int]:
@@ -545,6 +547,10 @@ class Editor:
                          "is 7 days old.", self.spent(), self.settings.weekly_budget_usd)
                 break
             done.append(self.edit(clip_id))
+            if done[-1].state == "failed" and out_of_credit(done[-1].error):
+                log.warning("The Anthropic account is out of credit: the editor waits for the next round "
+                            "(clip %s will be tried again).", clip_id)
+                break
         return done
 
     # -- one edit ----------------------------------------------------------------------
@@ -736,6 +742,13 @@ class Editor:
         except Exception as exc:   # Clips Kitty or ffmpeg hiccuped: the row must not stay 'working'
             self._finish(edit_id, state="failed", error=f"{type(exc).__name__}: {exc}"[:500], cost_usd=cost)
             raise
+
+
+NO_CREDIT = "credit balance is too low"       # the API's 400 when the Anthropic account has run out
+
+
+def out_of_credit(error: str) -> bool:
+    return NO_CREDIT in (error or "")
 
 
 MUSIC_CREDIT = "The music needs this credit in the description: "

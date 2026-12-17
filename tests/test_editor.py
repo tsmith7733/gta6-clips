@@ -258,3 +258,29 @@ def test_an_interrupted_edit_is_failed_and_tried_once_more(tmp_path):
     assert states == {7: "failed", 8: "working"}
     editor.conn.execute("UPDATE edits SET state = 'working', updated_at = ? WHERE ck_clip_id = 7", (NOW - 7200,))
     assert editor.interrupted() == []        # interrupted before: failed, not tried again
+
+
+
+NO_MONEY = "Claude API error 400: {'message': 'Your credit balance is too low to access the Anthropic API.'}"
+
+
+def test_out_of_credit_stops_the_round_and_the_clip_is_tried_again(tmp_path):
+    from gta6clips.editing.editor import EditResult
+    editor = _editor(tmp_path, FakeWriter())
+    db.upsert_clip(editor.conn, ck_clip_id=8, window_id=None, ck_video_id="v1", streamer="TheBurntPeanut",
+                   status="pending_review", score=70, start_s=100.0, end_s=106.0, title="He crashed again",
+                   title_options=[], hook="", description="", hashtags=[], notes=[])
+    tried = []
+
+    def broke(clip_id, request=""):
+        tried.append(clip_id)
+        editor.conn.execute("INSERT INTO edits (ck_clip_id, state, error, request, created_at, updated_at) "
+                            "VALUES (?, 'failed', ?, '', ?, ?)", (clip_id, NO_MONEY, NOW, NOW))
+        return EditResult(1, "failed", error=NO_MONEY)
+
+    editor.edit = broke
+    assert [r.state for r in editor.run_once()] == ["failed"] and len(tried) == 1   # stopped after one
+    assert sorted(editor.waiting()) == [7, 8]                                       # nothing given up on
+    editor.conn.execute("INSERT INTO edits (ck_clip_id, state, error, request, created_at, updated_at) "
+                        "VALUES (8, 'failed', 'RenderError: boom', '', ?, ?)", (NOW, NOW))
+    assert editor.waiting() == [7]                                                  # other failures count
