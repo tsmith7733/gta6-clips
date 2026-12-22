@@ -60,7 +60,7 @@ while ($true) {
     $code = $proc.ExitCode
     $ran = (Get-Date) - $started
     if ($ran.TotalMinutes -ge 10) { $delay = 30 } else { $delay = [Math]::Min($delay * 2, 600) }
-    if ($code -eq 2 -or $code -eq 3) { $delay = 600 }   # a setup or permission problem: see logs\orchestrator.log
+    if ($code -eq 2 -or $code -eq 3) { $delay = 600 }   # a setup or permission problem: see logs\$What.log
     Write-Journal ("stopped with exit code {0} after {1:N0} min; starting again in {2} s" -f $code, $ran.TotalMinutes, $delay)
     Start-Sleep -Seconds $delay
 }

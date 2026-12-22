@@ -78,7 +78,7 @@ watcher → recorders (+ chat) → spike detector → window cutter → Clips Ki
 ## Conventions
 
 - Python 3.11+, a `.venv` at the repo root, dependencies in `requirements.txt`. No Whisper, torch or MediaPipe on our side.
-- Log to `logs/orchestrator.log` (rotating) and the console, using `logging.getLogger(__name__)`.
+- Log to `logs/watch.log`, `logs/review.log` or (every other command) `logs/orchestrator.log` (rotating; separate since 2026-12-22, because Windows can't roll over a log two processes have open) and the console, using `logging.getLogger(__name__)`.
 - Tests use pytest. Media fixtures are generated with ffmpeg (`testsrc` + `sine`). Helix, Claude and Clips Kitty are faked, so tests need no network.
 - Commit at the end of each phase.
 

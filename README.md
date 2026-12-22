@@ -440,7 +440,7 @@ A Twitch streamer, for example:
 
 ## Logs and data
 
-- `logs\orchestrator.log` has the full detail of every run. Look here first when something goes wrong.
+- `logs\watch.log` (the watcher), `logs\review.log` (the review page) and `logs\orchestrator.log` (every other command) have the full detail of every run. Look here first when something goes wrong.
 - `data\orchestrator.db` is this project's own record of what was sent and each clip's status. Clips Kitty keeps its own library separately.
 
 ## Development

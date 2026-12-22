@@ -164,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as exc:
         print(f"Config problem: {exc}", file=sys.stderr)
         return 2
-    setup_logging(cfg.path("paths.logs"), verbose=args.verbose)
+    setup_logging(cfg.path("paths.logs"), command=args.command, verbose=args.verbose)
     from . import notify
     from .sources import set_sign_in
     notifications = notify.setup(cfg)
